@@ -55,10 +55,16 @@ _STATE = {
     "degraded_published": False,
     "current_cycle_measured": None,
     "consecutive_poll_errors": 0,
+    # #844: configured (env) vs effective timing.
+    "timing": {},
 }
 
-# The hold ends this long before the bot's freshness window (2 x ttl) would.
-HOLD_SAFETY_SEC = 300
+# The hold ends this long before the bot's freshness window (2 x ttl) would (#843).
+# It absorbs push latency, the 120 s degraded-push retry, the 300 s cold-start retry
+# and clock skew: the sidecar computes age from its own clock, the bot judges
+# freshness from its own clock against the same `as_of`. Both run NTP-synced on
+# Railway; a skew of more than a few seconds eats into this margin.
+HOLD_SAFETY_SEC = 900
 # Retry interval for a failed unmeasured push (must fit inside HOLD_SAFETY_SEC).
 DEGRADED_PUSH_RETRY_SEC = 120
 # Cold start: a first poll exception is retried after this delay before publishing
@@ -170,6 +176,7 @@ class _HealthHandler(BaseHTTPRequestHandler):
             "rate_limit_source": _STATE.get("rate_limit_source"),
             "quota": _STATE.get("quota") or {},
             "projected_monthly_calls": _STATE.get("projected_monthly_calls"),
+            "timing": _STATE.get("timing") or {},
             "monthly_call_budget": _STATE.get("monthly_call_budget"),
         }
         raw = json.dumps(body).encode("utf-8")
@@ -491,32 +498,74 @@ def log_call_budget(cfg: dict) -> int:
     return projected
 
 
+def log_startup(cfg: dict) -> dict:
+    """One start-up line with configured vs effective timing (#844), then one
+    WARNING per env value the sidecar overrides. Also feeds /health."""
+    projected = projected_monthly_calls(cfg)
+    hold_window = max(
+        0.0,
+        min(float(cfg.get("hold_max_age_sec") or 0), 2.0 * cfg["ttl_sec"] - HOLD_SAFETY_SEC),
+    )
+    timing = {
+        "configured_poll_interval_sec": cfg.get("configured_poll_interval_sec", cfg["poll_interval_sec"]),
+        "poll_interval_sec": cfg["poll_interval_sec"],
+        "budget_poll_interval_sec": cfg.get("budget_poll_interval_sec"),
+        "min_poll_interval_sec": cfg.get("min_poll_interval_sec"),
+        "configured_ttl_sec": cfg.get("configured_ttl_sec", cfg["ttl_sec"]),
+        "ttl_sec": cfg["ttl_sec"],
+        "configured_heartbeat_sec": cfg.get("configured_heartbeat_sec", cfg["heartbeat_sec"]),
+        "heartbeat_sec": cfg["heartbeat_sec"],
+        "hold_window_sec": hold_window,
+        "bot_fresh_window_sec": 2 * cfg["ttl_sec"],
+        "calls_per_poll": calls_per_poll(cfg),
+        "projected_monthly_calls": projected,
+        "monthly_call_budget": cfg.get("monthly_call_budget"),
+    }
+    _STATE["timing"] = timing
+    log.info(
+        "starting santiment sidecar poll=%ss (configured %ss, budget-derived %ss, floor %ss) "
+        "ttl=%ss (configured %ss) heartbeat=%ss hold_max_age=%ss hold_window=%.0fs "
+        "projected_calls_month=%d budget=%s calls/poll=%d profile=%s delay=%.2fs dry_run=%s ingest=%s",
+        cfg["poll_interval_sec"],
+        timing["configured_poll_interval_sec"],
+        timing["budget_poll_interval_sec"],
+        timing["min_poll_interval_sec"],
+        cfg["ttl_sec"],
+        timing["configured_ttl_sec"],
+        cfg["heartbeat_sec"],
+        cfg.get("hold_max_age_sec"),
+        hold_window,
+        projected,
+        cfg.get("monthly_call_budget"),
+        timing["calls_per_poll"],
+        cfg.get("metric_profile"),
+        float(cfg.get("inter_request_delay_sec") or 0),
+        cfg.get("dry_run"),
+        bool(cfg.get("bot_ingest_url")),
+    )
+    for env_name, configured, effective, reason in cfg.get("timing_overrides") or []:
+        log.warning(
+            "%s=%s overridden -> %ss (reason=%s: %s)",
+            env_name,
+            configured,
+            effective,
+            reason,
+            {
+                "budget": "SANTIMENT_MONTHLY_CALL_BUDGET / calls per poll",
+                "floor": "SANTIMENT_MIN_POLL_INTERVAL_SEC",
+                "ttl": "must be >= 2 x effective poll / heartbeat <= ttl",
+            }.get(reason, reason),
+        )
+    return timing
+
+
 def main() -> None:
     cfg = load_config()
     logging.basicConfig(
         level=getattr(logging, cfg["log_level"], logging.INFO),
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
-    log.info(
-        "starting santiment sidecar poll=%ss ttl=%ss hold_max_age=%ss projected_calls_month=%d "
-        "heartbeat=%ss profile=%s delay=%.2fs dry_run=%s ingest=%s",
-        cfg["poll_interval_sec"],
-        cfg["ttl_sec"],
-        cfg.get("hold_max_age_sec"),
-        projected_monthly_calls(cfg),
-        cfg["heartbeat_sec"],
-        cfg.get("metric_profile"),
-        cfg.get("inter_request_delay_sec"),
-        cfg["dry_run"],
-        bool(cfg["bot_ingest_url"]),
-    )
-    if cfg.get("ttl_raised_from") is not None:
-        log.warning(
-            "SNAPSHOT_TTL_SEC=%s <= POLL_INTERVAL_SEC=%s — using ttl=%ss",
-            cfg["ttl_raised_from"],
-            cfg["poll_interval_sec"],
-            cfg["ttl_sec"],
-        )
+    log_startup(cfg)
     log_call_budget(cfg)
     _start_health_server(cfg["port"])
     client = SantimentClient(
