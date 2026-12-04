@@ -18,8 +18,14 @@ _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from services.santiment.sidecar.client import SantimentClient
-from services.santiment.sidecar.config import load_config
+from datetime import datetime, timezone
+
+from services.santiment.sidecar.client import SantimentClient, next_month_start_utc
+from services.santiment.sidecar.config import (
+    calls_per_poll,
+    load_config,
+    projected_monthly_calls,
+)
 from services.santiment.sidecar.publisher import publish_snapshot
 from services.santiment.sidecar.regime import should_push
 from services.santiment.sidecar.snapshot import build_snapshot
@@ -33,7 +39,80 @@ _STATE = {
     "polls": 0,
     "pushes": 0,
     "next_backoff_sec": None,
+    # #840: last measured, non-rate-limited snapshot (original as_of, never refreshed).
+    "last_good_snapshot": None,
+    "holding_last_good": False,
+    "hold_reason": None,
+    "rate_limited": False,
+    "consecutive_rate_limits": 0,
+    "rate_limit_resume_at": None,
+    "rate_limit_source": None,
+    "quota": {},
+    "projected_monthly_calls": None,
+    "monthly_call_budget": None,
 }
+
+
+def _utc_iso(epoch: float) -> str:
+    return datetime.fromtimestamp(float(epoch), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def snapshot_age_sec(snap: dict | None, *, now: float | None = None) -> float | None:
+    """Seconds since the snapshot's own ``as_of`` (None if missing/unparseable)."""
+    if not isinstance(snap, dict) or not snap.get("as_of"):
+        return None
+    try:
+        ts = datetime.fromisoformat(str(snap["as_of"]).replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+    now = time.time() if now is None else float(now)
+    return max(0.0, now - ts.timestamp())
+
+
+def compute_rate_limit_backoff(
+    meta: dict,
+    cfg: dict,
+    *,
+    consecutive: int = 1,
+    now: float | None = None,
+) -> tuple[float, float, str]:
+    """Sleep after a 429: ``(seconds, resume_epoch, source)``.
+
+    Known reset (header/body) -> until reset + margin. Monthly exhaustion with no
+    parseable reset -> next calendar-month start UTC + margin. Otherwise
+    exponential from ``rate_limit_backoff_sec``. Always bounded by
+    ``rate_limit_max_backoff_sec`` (not by the 2 h base, #840).
+    """
+    now = time.time() if now is None else float(now)
+    base = float(cfg.get("rate_limit_backoff_sec") or 7200)
+    ceiling = float(cfg.get("rate_limit_max_backoff_sec") or 35 * 86400)
+    margin = float(cfg.get("rate_limit_reset_margin_sec") or 0)
+
+    wait: float | None = None
+    source = "exponential"
+    reset_at = meta.get("rate_limit_reset_at_epoch")
+    retry = meta.get("rate_limit_retry_sec")
+    try:
+        if reset_at is not None:
+            wait = float(reset_at) - now + margin
+            source = str(meta.get("rate_limit_reset_source") or "reset")
+        elif retry is not None:
+            wait = float(retry) + margin
+            source = str(meta.get("rate_limit_reset_source") or "retry_after")
+    except (TypeError, ValueError):
+        wait = None
+    if wait is None and meta.get("rate_limit_monthly_exhausted"):
+        nm = next_month_start_utc(datetime.fromtimestamp(now, tz=timezone.utc))
+        wait = nm.timestamp() - now + margin
+        source = "month_start_fallback"
+    if wait is None:
+        n = max(1, int(consecutive))
+        wait = base * (2 ** min(n - 1, 16))
+        source = "exponential"
+    wait = max(60.0, min(ceiling, wait))
+    return wait, now + wait, source
 
 
 class _HealthHandler(BaseHTTPRequestHandler):
@@ -47,6 +126,7 @@ class _HealthHandler(BaseHTTPRequestHandler):
             return
         snap = _STATE["last_snapshot"] or {}
         meta = snap.get("meta") if isinstance(snap.get("meta"), dict) else {}
+        last_good = _STATE.get("last_good_snapshot")
         body = {
             "status": "OK",
             "service": "xagent-santiment",
@@ -63,6 +143,18 @@ class _HealthHandler(BaseHTTPRequestHandler):
             "social_fresh": meta.get("social_fresh"),
             "scores": snap.get("scores") or {},
             "rationale": snap.get("rationale"),
+            "measured": snap.get("measured"),
+            "holding_last_good": bool(_STATE.get("holding_last_good")),
+            "hold_reason": _STATE.get("hold_reason"),
+            "last_good_as_of": (last_good or {}).get("as_of"),
+            "last_good_age_sec": snapshot_age_sec(last_good),
+            "rate_limited": bool(_STATE.get("rate_limited")),
+            "consecutive_rate_limits": _STATE.get("consecutive_rate_limits") or 0,
+            "rate_limit_resume_at": _STATE.get("rate_limit_resume_at"),
+            "rate_limit_source": _STATE.get("rate_limit_source"),
+            "quota": _STATE.get("quota") or {},
+            "projected_monthly_calls": _STATE.get("projected_monthly_calls"),
+            "monthly_call_budget": _STATE.get("monthly_call_budget"),
         }
         raw = json.dumps(body).encode("utf-8")
         self.send_response(200)
@@ -97,22 +189,31 @@ def run_once(cfg: dict, client: SantimentClient) -> dict:
             "social_fresh": False,
             "lagged_excluded_from_policy": True,
         }
+    if meta.get("quota"):
+        _STATE["quota"] = dict(meta["quota"])
     if meta.get("rate_limited"):
-        retry = meta.get("rate_limit_retry_sec")
-        try:
-            retry_f = float(retry) if retry is not None else None
-        except (TypeError, ValueError):
-            retry_f = None
-        # Cap insane "3 weeks" waits from monthly exhaustion — keep polling later.
-        max_backoff = float(cfg.get("rate_limit_backoff_sec") or 7200)
-        if retry_f is not None and retry_f > max_backoff:
-            log.warning(
-                "Santiment suggested retry_after=%.0fs — using max backoff %.0fs",
-                retry_f,
-                max_backoff,
-            )
-            retry_f = max_backoff
-        _STATE["next_backoff_sec"] = retry_f or max_backoff
+        _STATE["rate_limited"] = True
+        _STATE["consecutive_rate_limits"] = int(_STATE.get("consecutive_rate_limits") or 0) + 1
+        wait, resume_at, source = compute_rate_limit_backoff(
+            meta, cfg, consecutive=_STATE["consecutive_rate_limits"]
+        )
+        _STATE["next_backoff_sec"] = wait
+        _STATE["rate_limit_resume_at"] = _utc_iso(resume_at)
+        _STATE["rate_limit_source"] = source
+        log.warning(
+            "Santiment rate limited (#%d in a row, monthly=%s): next poll at %s UTC "
+            "(in %.0fs, source=%s)",
+            _STATE["consecutive_rate_limits"],
+            bool(meta.get("rate_limit_monthly_exhausted")),
+            _STATE["rate_limit_resume_at"],
+            wait,
+            source,
+        )
+    else:
+        _STATE["rate_limited"] = False
+        _STATE["consecutive_rate_limits"] = 0
+        _STATE["rate_limit_resume_at"] = None
+        _STATE["rate_limit_source"] = None
     snap = build_snapshot(
         features,
         meta=meta,
@@ -120,8 +221,17 @@ def run_once(cfg: dict, client: SantimentClient) -> dict:
         ttl_sec=cfg["ttl_sec"],
     )
     _STATE["polls"] += 1
-    _STATE["last_snapshot"] = snap
     now = time.time()
+    good = bool(snap.get("measured")) and not meta.get("rate_limited")
+    last_good = _STATE.get("last_good_snapshot")
+    if good:
+        _STATE["last_good_snapshot"] = snap
+        _STATE["holding_last_good"] = False
+        _STATE["hold_reason"] = None
+    elif last_good is not None:
+        return _hold_last_good(cfg, last_good, meta=meta, now=now)
+    # Cold start (no good snapshot yet): publish as before (unmeasured -> bot fail_closed).
+    _STATE["last_snapshot"] = snap
     heartbeat_due = (now - float(_STATE["last_push_at"] or 0)) >= cfg["heartbeat_sec"]
     if should_push(
         None if _STATE["pushes"] == 0 else _STATE.get("_prev_pushed"),
@@ -158,6 +268,74 @@ def run_once(cfg: dict, client: SantimentClient) -> dict:
     return snap
 
 
+def _hold_last_good(cfg: dict, last_good: dict, *, meta: dict, now: float) -> dict:
+    """Keep the last measured snapshot instead of publishing an unmeasured one (#840).
+
+    The held copy keeps the ORIGINAL ``as_of``/``ttl_sec``/``measured``; it only adds
+    ``held``/``age_sec``/``hold_reason``. The bot judges staleness from ``as_of``
+    and TTL, so once it is older than its TTL window the bot still degrades and,
+    with ``fail_closed_guards=deny``, denies. It is re-published on heartbeat only
+    (e.g. after a bot restart), never with a refreshed timestamp.
+    """
+    reason = "rate_limited" if meta.get("rate_limited") else "unmeasured"
+    age = snapshot_age_sec(last_good, now=now)
+    held = dict(last_good)
+    held["held"] = True
+    held["hold_reason"] = reason
+    held["age_sec"] = round(age, 1) if age is not None else None
+    _STATE["holding_last_good"] = True
+    _STATE["hold_reason"] = reason
+    _STATE["last_snapshot"] = held
+    if not _STATE.get("_hold_logged_for") == last_good.get("as_of"):
+        log.warning(
+            "keeping last good snapshot as_of=%s age=%ss (%s) — not publishing unmeasured",
+            last_good.get("as_of"),
+            held["age_sec"],
+            reason,
+        )
+        _STATE["_hold_logged_for"] = last_good.get("as_of")
+    heartbeat_due = (now - float(_STATE["last_push_at"] or 0)) >= cfg["heartbeat_sec"]
+    if heartbeat_due:
+        ok, msg = publish_snapshot(
+            held,
+            url=cfg["bot_ingest_url"],
+            token=cfg["bot_ingest_token"],
+            dry_run=cfg["dry_run"] or not cfg["bot_ingest_url"],
+        )
+        if ok:
+            _STATE["pushes"] += 1
+            _STATE["last_push_at"] = now
+            _STATE["last_error"] = ""
+            log.info("re-pushed last good as_of=%s age=%ss (%s)", held.get("as_of"), held["age_sec"], msg)
+        else:
+            _STATE["last_error"] = msg
+            log.warning("push failed: %s", msg)
+    return held
+
+
+def log_call_budget(cfg: dict) -> int:
+    """Log projected monthly calls; warn above SANTIMENT_MONTHLY_CALL_BUDGET."""
+    projected = projected_monthly_calls(cfg)
+    budget = int(cfg.get("monthly_call_budget") or 0)
+    _STATE["projected_monthly_calls"] = projected
+    _STATE["monthly_call_budget"] = budget
+    log.info(
+        "projected Santiment calls/month=%d (calls/poll=%d poll=%ss, 31-day month) budget=%d",
+        projected,
+        calls_per_poll(cfg),
+        cfg.get("poll_interval_sec"),
+        budget,
+    )
+    if budget and projected > budget:
+        log.warning(
+            "projected Santiment calls/month %d exceed SANTIMENT_MONTHLY_CALL_BUDGET %d — "
+            "raise POLL_INTERVAL_SEC or use the lean profile",
+            projected,
+            budget,
+        )
+    return projected
+
+
 def main() -> None:
     cfg = load_config()
     logging.basicConfig(
@@ -165,15 +343,24 @@ def main() -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
     log.info(
-        "starting santiment sidecar poll=%ss heartbeat=%ss profile=%s delay=%.2fs "
+        "starting santiment sidecar poll=%ss ttl=%ss heartbeat=%ss profile=%s delay=%.2fs "
         "dry_run=%s ingest=%s",
         cfg["poll_interval_sec"],
+        cfg["ttl_sec"],
         cfg["heartbeat_sec"],
         cfg.get("metric_profile"),
         cfg.get("inter_request_delay_sec"),
         cfg["dry_run"],
         bool(cfg["bot_ingest_url"]),
     )
+    if cfg.get("ttl_raised_from") is not None:
+        log.warning(
+            "SNAPSHOT_TTL_SEC=%s <= POLL_INTERVAL_SEC=%s — using ttl=%ss",
+            cfg["ttl_raised_from"],
+            cfg["poll_interval_sec"],
+            cfg["ttl_sec"],
+        )
+    log_call_budget(cfg)
     _start_health_server(cfg["port"])
     client = SantimentClient(
         cfg["api_key"],
@@ -191,7 +378,11 @@ def main() -> None:
             extra = _STATE.get("next_backoff_sec")
             if extra is not None:
                 backoff = max(cfg["poll_interval_sec"], float(extra))
-                log.info("next poll in %.0fs (rate-limit backoff)", backoff)
+                log.info(
+                    "next poll in %.0fs at %s UTC (rate-limit backoff)",
+                    backoff,
+                    _STATE.get("rate_limit_resume_at"),
+                )
             else:
                 backoff = cfg["poll_interval_sec"]
         except Exception as e:

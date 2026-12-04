@@ -70,6 +70,23 @@ The smoothed score comes from the #835 reader (`read_published_score`). Freshnes
 
 A cross of the fast EMA below the slow EMA logs `trend_short_shadow would_open symbol=… close=… ema_fast=… ema_slow=… s=… n_bars=…` and writes `obs_trend_short_shadow` (the row includes `n_bars`) only when the closed-bar count is at least the configured warmup. A cross above logs `would_cover`. Climax `exclude_symbols` are still logged, with `excluded=true`. The EMA state is recomputed from the fetched window. A None or empty frame logs `trend_short_shadow no_data` once per symbol per closed bar. That bar is fetched again until `no_data_retries` further misses have happened, then it is not fetched again that bar. A frame whose latest closed bar is the expected bar but shorter than the warmup is not fetched again that bar, and the cross does not count. A raising fetch logs `trend_short_shadow error` once per symbol per closed bar and does not raise.
 
+## Santiment sidecar quota (`xagent-santiment` env, #840)
+
+These are environment variables of the sidecar (`services/santiment/sidecar/config.py`), not `config.json` keys, so the generated tables do not list them. SanAPI counts every GraphQL query as one call, per account, and resets the monthly quota at 00:00:00 UTC on the 1st. The lean profile spends 4 calls per poll.
+
+| env | default | meaning |
+| --- | --- | --- |
+| `POLL_INTERVAL_SEC` | `3600` (was `1800`) | Poll interval, minimum 60. Lean at 3600 s: 4 × 744 polls (31-day month) = 2,976 calls/month. At 1800 s it was 5,952, above the ~5,000 quota. |
+| `SNAPSHOT_TTL_SEC` | `2 × POLL_INTERVAL_SEC` (`7200`, was `3600`) | `ttl_sec` written into each snapshot, minimum 300. A value `<= POLL_INTERVAL_SEC` is replaced by the default and logged. The bot (`services/santiment/store.py::snapshot_is_fresh`) treats a snapshot as fresh while `now - as_of <= 2 × ttl_sec` (4 h at the defaults), so a healthy hourly poll never goes stale between polls. Older than that: the layer is stale, fusion is `degraded`, and with `risk.fail_closed_guards = deny` new longs are denied (unchanged). |
+| `SANTIMENT_MONTHLY_CALL_BUDGET` | `4500` | Start-up logs `projected Santiment calls/month=…` (calls per poll × polls in a 31-day month). Above this budget it logs a WARNING. `0` disables the warning. |
+| `SANTIMENT_RATE_LIMIT_BACKOFF_SEC` | `7200` | First sleep after a 429 whose reset time is unknown. Doubles per consecutive 429. No longer a cap for a known reset. |
+| `SANTIMENT_RATE_LIMIT_MAX_BACKOFF_SEC` | `3024000` (35 days) | Ceiling for any rate-limit sleep. Never below `SANTIMENT_RATE_LIMIT_BACKOFF_SEC`. |
+| `SANTIMENT_RATE_LIMIT_RESET_MARGIN_SEC` | `120` | Added to a known reset time before the next poll. |
+
+On HTTP 429 the client reads the reset from `x-ratelimit-reset`, then `Retry-After`, then `x-ratelimit-reset-{month,hour,minute}` (seconds, epoch seconds/ms, or HTTP-date), then the body text (`Try again in N seconds`, also compound units). It also reads `x-ratelimit-remaining-*` / `x-ratelimit-limit-*` on every response. Known reset: the sidecar sleeps until reset + margin. Unknown reset but monthly exhaustion (`x-ratelimit-remaining-month <= 0`, or the body mentions "month"): it sleeps until the next calendar month start UTC + margin. Otherwise it backs off exponentially. Every sleep is bounded by the ceiling. The resume time is logged once per 429 in UTC.
+
+Last good snapshot: a cycle that is rate-limited or has no measured policy inputs does not publish a new unmeasured snapshot when a measured one exists. The sidecar keeps the last good snapshot with its original `as_of`, `ttl_sec` and `measured`, and adds `held: true`, `hold_reason` (`rate_limited` / `unmeasured`) and `age_sec`. It is re-pushed only on the heartbeat, never with a new timestamp. Cold start (no good snapshot yet) publishes the unmeasured snapshot as before. `/health` adds `measured`, `holding_last_good`, `hold_reason`, `last_good_as_of`, `last_good_age_sec`, `rate_limited`, `consecutive_rate_limits`, `rate_limit_resume_at`, `rate_limit_source`, `quota`, `projected_monthly_calls` and `monthly_call_budget`. An explicit `POLL_INTERVAL_SEC` / `SNAPSHOT_TTL_SEC` in the Railway service env still overrides these defaults.
+
 ## Regenerating
 
 ```bash
