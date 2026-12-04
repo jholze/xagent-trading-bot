@@ -2230,7 +2230,7 @@
     "timeframe": "1h",
     "tenants": ["default", "henry"],
     "tenant_modes": {"henry": "shadow"},
-    "_doc_tenant_modes": "#842 KLTB-13: per-tenant mode off|shadow|trade. Order: tenant_mode_override (tenant body) > tenant_modes[tenant] > mode. Other values = shadow. Env GAINER_RELVOL_MODE can only tighten a tenant mode. Evidence: auswertungen/kltb13_relvol_shadow/report.md.",
+    "_doc_tenant_modes": "#842 KLTB-13: per-tenant mode off|shadow|trade. Order: tenant_mode_override (tenant body) > tenant_modes[tenant] > mode. Keys case-insensitive; other values = shadow; non-dict tenant_modes = shadow. See docs/reference/settings-features-options.md. Env GAINER_RELVOL_MODE can only tighten a tenant mode. Evidence: auswertungen/kltb13_relvol_shadow/report.md.",
     "_doc": "RelVol via gainer-signal REST+WS. Bot enforces mode=trade, separate caps, already_open, extension max_pct_24h, fail-closed size. Kill bot: mode=shadow|off. Kill signal svc: GAINER_RELVOL_ENABLED=0 or GAINER_RELVOL_MODE=shadow.",
     "_experiment": "fix/relvol-review-hard-fixes"
   },

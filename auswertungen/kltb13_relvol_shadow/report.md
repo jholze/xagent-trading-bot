@@ -65,8 +65,9 @@ etwa dem 18.11. haben aber noch keine Lineage. Bereits verkaufte relvol-Lots wä
 Marktpreisen gerechnet worden (15 statt 8 offene Lots). Korrektur: Verkäufe ohne Lineage werden per FIFO je
 Symbol den davor gekauften offenen relvol-Lots zugeordnet. Rest unter 1 % der Kaufmenge gilt als Gebühren-Staub.
 Unabhängige Kontrolle: danach sind genau die 8 Lots offen, die `xagent_lots` meldet.
-Die streng planmäßige Variante steht als `partA_plan_strict` in `results.json` und erfüllt das Kriterium ebenso
-(NAV ohne relvol +228 / +279 USDT, DD 1,57 % / 1,56 %).
+Die streng planmäßige Variante steht als `partA_plan_strict` in `results.json` und erfüllt das Kriterium ebenso.
+Dort liegt henry ohne relvol am 04.12. bei +228 / +279 USDT gegenüber dem Start (Ledger- / Brief-Kosten). Das sind
++3 009 / +3 060 USDT mehr als henry-Ist (−2 781 USDT); der Drawdown beträgt 1,57 % / 1,56 % statt 2,78 %.
 
 ## Mehrfachtest / Freiheitsgrade
 
@@ -86,5 +87,12 @@ Der Tenant-Body von henry liegt in Mongo `tenant_configs` und wurde hier nicht g
 ## RelvolTracker-Befund (nur dokumentiert, nicht behoben)
 
 Der WS-Pfad misst `qv24(t) − qv24(t−1h)` = `q[t] − q[t−24]` statt Stundenvolumen und feuert damit auch auf
-Large Caps. Für den Shadow-Schalter ist kein Fix nötig: Im Shadow-Modus lehnt der Consume-Pfad mit
-`relvol_disabled` ab und protokolliert das Signal. Der Befund wird im Issue erwähnt, aber nicht behoben.
+Large Caps. Für den Shadow-Schalter ist kein Fix nötig. Der Befund wird im Issue erwähnt, aber nicht behoben.
+
+## Was „Shadow“ für henry konkret heißt (Nachtrag nach Review PR #846, N4)
+
+Im Shadow-Modus lehnt der Consume-Pfad das Signal mit `relvol_disabled` (409) ab, bevor gesized oder geordert wird.
+Die einzige Spur je Tenant ist die INFO-Zeile `gainer_relvol reject <symbol>: relvol_disabled mode=shadow …`.
+Preis, Faktor oder qvol werden für henry **nicht** gespeichert. `gainer_relvol_shadow.jsonl` schreibt nur der
+OHLCV-Scan, und der ist aus. Eine spätere Neubewertung für henry muss sich daher auf die Fills des default-Tenants
+oder auf den Signal-Service stützen. Der Signal-Service zählt jeden abgelehnten henry-Push als fehlgeschlagenen Push.

@@ -110,17 +110,29 @@ def _tenant_mode_literal(value: Any) -> str | None:
 
 
 def resolve_relvol_tenant_mode(block: dict | None, tenant_id: str | None) -> str | None:
-    """``tenant_mode_override`` if set, else ``tenant_modes[tenant_id]``, else None (#842)."""
+    """``tenant_mode_override`` if set, else ``tenant_modes[tenant_id]``, else None (#842).
+
+    ``tenant_modes`` keys are matched case-insensitively. A present ``tenant_modes``
+    that is not a dict resolves to ``shadow`` for every tenant (fail-closed).
+    """
     if not isinstance(block, dict):
         return None
     if "tenant_mode_override" in block:
         chosen = _tenant_mode_literal(block.get("tenant_mode_override"))
         if chosen is not None:
             return chosen
+    if "tenant_modes" not in block or block.get("tenant_modes") is None:
+        return None
     modes = block.get("tenant_modes")
+    if not isinstance(modes, dict):
+        # Present but malformed: fail closed, never fall through to ``mode`` (#842 N3).
+        return "shadow"
     tid = str(tenant_id or "").strip().lower()
-    if isinstance(modes, dict) and tid and tid in modes:
-        return _tenant_mode_literal(modes.get(tid))
+    if not tid:
+        return None
+    for key, value in modes.items():
+        if str(key).strip().lower() == tid:
+            return _tenant_mode_literal(value)
     return None
 
 
@@ -146,9 +158,11 @@ def relvol_shadow_config(
     staging ``mode=trade`` / enabled flags are not silently replaced by defaults
     (``enabled=False``, ``mode=shadow``).
 
-    Env kill/force (wins over config):
-      GAINER_RELVOL_ENABLED=0|1
-      GAINER_RELVOL_MODE=shadow|trade|off
+    Env kill/force:
+      GAINER_RELVOL_ENABLED=0|1 — always the last word for ``enabled``.
+      GAINER_RELVOL_MODE=shadow|trade|off — last word for ``mode`` only when no
+      per-tenant mode resolved. With a tenant mode, env can only tighten it
+      (``off`` < ``shadow`` < ``trade``); env ``trade`` never lifts a tenant ``shadow``.
     """
     raw: dict = {}
     if config is None:

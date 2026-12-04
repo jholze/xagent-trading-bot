@@ -90,6 +90,23 @@ Last good snapshot: a cycle that is rate-limited, unmeasured or fails does not p
 
 `/health` adds `measured` (false while holding), `current_cycle_measured`, `holding_last_good`, `hold_reason`, `last_good_as_of`, `last_good_age_sec`, `rate_limited`, `consecutive_rate_limits`, `rate_limit_resume_at`, `rate_limit_source`, `quota`, `projected_monthly_calls` and `monthly_call_budget`. The start-up log line prints `poll=… ttl=… hold_max_age=… projected_calls_month=…`. After a deploy, check it (read-only logs) to confirm the defaults are not overridden by an explicit `POLL_INTERVAL_SEC` / `SNAPSHOT_TTL_SEC` in the Railway service env.
 
+## Per-tenant RelVol mode (`gainer_relvol_shadow.tenant_modes`, #842)
+
+`gainer_relvol_shadow.mode` is one value for every tenant, and a tenant body in Mongo `tenant_configs` replaces it (henry's body sets `mode: "trade"`, see `scripts/patch_henry_gainer_catch_v1.py`). The per-tenant keys below are resolved in `services/gainer_universe/relvol_shadow.py::relvol_shadow_config`. The tenant id comes from the caller or the active tenant context; the consume route `/internal/gainer-signal` runs inside `tenant_cycle_context(<tenant_id>)`.
+
+| key | committed | meaning |
+| --- | --- | --- |
+| `gainer_relvol_shadow.tenant_modes` | `{"henry": "shadow"}` | Tenant id → `off`, `shadow` or `trade`. Keys match case-insensitively. A value outside the three literals (`on`, `true`, `1`, typos) is `shadow`. A blank or null value falls through to `mode`. A present `tenant_modes` that is not a dict is `shadow` for every tenant. Tenants not listed use `mode` (default tenant: `trade`, unchanged). |
+| `gainer_relvol_shadow.tenant_mode_override` | absent | Not committed. Set on a tenant body to force that tenant's mode. Same value rules. Wins over `tenant_modes`. |
+
+Order: `tenant_mode_override` > `tenant_modes[<tenant>]` > `mode`. Env `GAINER_RELVOL_ENABLED` still has the last word on `enabled`. Env `GAINER_RELVOL_MODE` has the last word on `mode` only when no tenant mode resolved. With a tenant mode it can only tighten (`off` < `shadow` < `trade`), so a global env `trade` does not lift henry's `shadow`.
+
+`shadow` and `off` on the consume path: the bot rejects the RelVol signal with `relvol_disabled` (409) before sizing and before any order, and logs `gainer_relvol reject <symbol>: relvol_disabled mode=<mode> enabled=<bool>`. That INFO line is the only per-tenant trace. No price, factor or qvol is stored for the tenant. `gainer_relvol_shadow.jsonl` is written only by the OHLCV scan, which is off (`bot_ohlcv_scan: false`). The signal service counts each rejected push as a failed push. The OHLCV path (`try_execute_relvol_buy`) re-checks the mode per tenant and returns `not_trade_mode`.
+
+Mongo override risk: the tenant body is deep-merged over `config.json`. A body that sets `gainer_relvol_shadow.tenant_mode_override: "trade"` or `gainer_relvol_shadow.tenant_modes.henry: "trade"` puts henry back on `trade`. A body-level `mode: "trade"` does not. Neither committed patch script writes the two keys. The henry body was not read for #842. Proof after the staging deploy: a `relvol_disabled mode=shadow` reject line for `tenant_id=henry`.
+
+Known gap (follow-up, not in #842): if `relvol_shadow_config` raises, `services/gainer_signal/bot_http.py::_relvol_cfg` falls back to the raw block (`mode: "trade"`) without the tenant mode.
+
 ## Regenerating
 
 ```bash

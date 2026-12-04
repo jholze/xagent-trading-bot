@@ -137,3 +137,30 @@ def test_ac6_ohlcv_path_rechecks_mode_per_tenant():
     assert out["executed"] is False
     assert out["message"] == "not_trade_mode"
     assert out["tenant_id"] == "tenant_b"
+
+
+# N3 (review) ----------------------------------------------------------------
+@pytest.mark.parametrize("key", ["Henry", "HENRY", " henry "])
+def test_n3_tenant_modes_keys_match_case_insensitive(key):
+    cfg = _cfg(tenant_modes={key: "shadow"})
+    assert m.relvol_shadow_config(cfg, tenant_id="henry")["mode"] == "shadow"
+
+
+@pytest.mark.parametrize("bad_shape", ["shadow", ["henry"], 1, True])
+def test_n3_non_dict_tenant_modes_is_shadow_for_every_tenant(bad_shape):
+    cfg = _cfg(tenant_modes=bad_shape)
+    for tid in ("henry", "default", "tenant_a"):
+        out = m.relvol_shadow_config(cfg, tenant_id=tid)
+        assert out["mode"] == "shadow"
+        assert out["mode_source"] == "tenant"
+
+
+def test_n3_null_tenant_modes_falls_through_to_mode():
+    cfg = _cfg(tenant_modes=None)
+    assert m.relvol_shadow_config(cfg, tenant_id="henry")["mode"] == "trade"
+
+
+def test_env_shadow_tightens_tenant_mode_override_trade():
+    cfg = _cfg(tenant_mode_override="trade")
+    with patch.dict(os.environ, {"GAINER_RELVOL_MODE": "shadow"}):
+        assert m.relvol_shadow_config(cfg, tenant_id="tenant_b")["mode"] == "shadow"
