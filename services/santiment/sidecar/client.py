@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -87,12 +88,230 @@ def is_series_fresh(
     return lag is not None and lag <= max_age_days
 
 
+# SanAPI rate-limit headers (academy.santiment.net/sanapi/rate-limits):
+# x-ratelimit-{limit,remaining}-{month,hour,minute}; on 429 also x-ratelimit-reset
+# (seconds until the limit refreshes). Monthly limits reset 00:00:00 UTC on the 1st.
+_QUOTA_HEADERS: dict[str, str] = {
+    "remaining_month": "x-ratelimit-remaining-month",
+    "remaining_hour": "x-ratelimit-remaining-hour",
+    "remaining_minute": "x-ratelimit-remaining-minute",
+    "limit_month": "x-ratelimit-limit-month",
+    "limit_hour": "x-ratelimit-limit-hour",
+    "limit_minute": "x-ratelimit-limit-minute",
+}
+# Generic reset headers in priority order. Values may be seconds or an epoch timestamp.
+_RESET_HEADERS: tuple[str, ...] = (
+    "x-ratelimit-reset",
+    "retry-after",
+)
+# Per-window reset headers (not documented by SanAPI; used only for a window whose
+# x-ratelimit-remaining-<window> is <= 0). Longest window first: it is the binding one.
+_WINDOW_RESET_HEADERS: tuple[tuple[str, str], ...] = (
+    ("month", "x-ratelimit-reset-month"),
+    ("hour", "x-ratelimit-reset-hour"),
+    ("minute", "x-ratelimit-reset-minute"),
+)
+# A numeric reset value above this is an epoch timestamp, not a duration.
+_EPOCH_THRESHOLD = 1_000_000_000
+
+_UNIT_SECONDS = {
+    "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+    "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60,
+    "h": 3600, "hr": 3600, "hrs": 3600, "hour": 3600, "hours": 3600,
+    "d": 86400, "day": 86400, "days": 86400,
+    "w": 604800, "week": 604800, "weeks": 604800,
+}
+
+
+def _header(headers: Any, name: str) -> str | None:
+    if headers is None:
+        return None
+    try:
+        val = headers.get(name)
+        if val is None and isinstance(headers, dict):
+            low = {str(k).lower(): v for k, v in headers.items()}
+            val = low.get(name.lower())
+    except Exception:
+        return None
+    if val is None:
+        return None
+    val = str(val).strip()
+    return val or None
+
+
+def parse_reset_value(raw: Any, *, now_epoch: float | None = None) -> float | None:
+    """Seconds until reset from a header value.
+
+    Accepts seconds (``"3600"``), an epoch timestamp (``"1764547200"``, also in
+    ms) or an HTTP-date (``Retry-After``). Returns None when unparseable.
+    """
+    if raw is None:
+        return None
+    import time
+
+    now_epoch = time.time() if now_epoch is None else float(now_epoch)
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        val = float(text)
+    except ValueError:
+        val = None
+    if val is not None:
+        if not math.isfinite(val) or val < 0:  # NaN / inf / negative
+            return None
+        if val > _EPOCH_THRESHOLD * 1000:  # epoch milliseconds
+            val = val / 1000.0
+        if val > _EPOCH_THRESHOLD:
+            return max(0.0, val - now_epoch)
+        return val
+    try:
+        from email.utils import parsedate_to_datetime
+
+        dt = parsedate_to_datetime(text)
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return max(0.0, dt.timestamp() - now_epoch)
+    except Exception:
+        pass
+    parsed = _parse_iso_epoch(text)
+    if parsed is not None:
+        return max(0.0, parsed - now_epoch)
+    return None
+
+
+def _parse_iso_epoch(text: str) -> float | None:
+    ts = _parse_dt(text)
+    return ts.timestamp() if ts is not None else None
+
+
+def parse_retry_text(text: str | None) -> float | None:
+    """Seconds from a 429 body such as ``Try again in 108 seconds (2 minutes)``.
+
+    Also accepts compound durations (``Try again in 3 days, 4 hours``).
+    """
+    if not text:
+        return None
+    import re
+
+    m = re.search(r"try\s+again\s+in\s+(.{1,120})", str(text), re.I | re.S)
+    if not m:
+        return None
+    tail = m.group(1)
+    # Stop at the first bracket / sentence end: "(2 minutes)" repeats the value.
+    tail = re.split(r"[()\[\]\n\"]|\.(?:\s|$)", tail, maxsplit=1)[0]
+    total = 0.0
+    found = False
+    for num, unit in re.findall(r"(\d[\d,_]*(?:\.\d+)?)\s*([a-zA-Z]+)", tail):
+        mult = _UNIT_SECONDS.get(unit.lower())
+        if mult is None:
+            continue
+        try:
+            total += float(num.replace(",", "").replace("_", "")) * mult
+            found = True
+        except ValueError:
+            continue
+    return total if found and math.isfinite(total) else None
+
+
+def parse_quota_headers(headers: Any) -> dict[str, int]:
+    """Integer ``x-ratelimit-*`` remaining/limit values present in ``headers``."""
+    out: dict[str, int] = {}
+    for key, name in _QUOTA_HEADERS.items():
+        raw = _header(headers, name)
+        if raw is None:
+            continue
+        try:
+            out[key] = int(float(raw))
+        except ValueError:
+            continue
+    return out
+
+
+def next_month_start_utc(now: datetime | None = None) -> datetime:
+    """00:00:00 UTC on the 1st of the next calendar month."""
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    now = now.astimezone(timezone.utc)
+    if now.month == 12:
+        return datetime(now.year + 1, 1, 1, tzinfo=timezone.utc)
+    return datetime(now.year, now.month + 1, 1, tzinfo=timezone.utc)
+
+
+def _monthly_exhaustion(quota: dict[str, int], text: str | None) -> bool:
+    if quota.get("remaining_month") is not None:
+        return quota["remaining_month"] <= 0
+    return "month" in (text or "").lower()
+
+
+def parse_rate_limit_response(
+    headers: Any,
+    text: str | None,
+    *,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Reset info from a 429 response.
+
+    Returns ``retry_after_sec`` (None if unknown), ``reset_at_epoch``,
+    ``reset_source`` (header name / ``body``), ``monthly_exhausted``, ``quota``.
+    A monthly exhaustion with no parseable reset is left unknown here; the
+    caller falls back to the next calendar-month start.
+    """
+    import time
+
+    now_epoch = time.time() if now_epoch is None else float(now_epoch)
+    retry: float | None = None
+    source: str | None = None
+    quota = parse_quota_headers(headers)
+    for name in _RESET_HEADERS:
+        retry = parse_reset_value(_header(headers, name), now_epoch=now_epoch)
+        if retry is not None:
+            source = name
+            break
+    if retry is None:
+        for window, name in _WINDOW_RESET_HEADERS:
+            remaining = quota.get(f"remaining_{window}")
+            if remaining is None or remaining > 0:
+                continue
+            retry = parse_reset_value(_header(headers, name), now_epoch=now_epoch)
+            if retry is not None:
+                source = name
+                break
+    if retry is None:
+        retry = parse_retry_text(text)
+        if retry is not None:
+            source = "body"
+    return {
+        "retry_after_sec": retry,
+        "reset_at_epoch": (now_epoch + retry) if retry is not None else None,
+        "reset_source": source,
+        "monthly_exhausted": _monthly_exhaustion(quota, text),
+        "quota": quota,
+    }
+
+
 class RateLimitError(RuntimeError):
     """Santiment HTTP 429 — stop remaining fetches in this cycle."""
 
-    def __init__(self, message: str = "Santiment rate limited (429)", *, retry_after_sec: float | None = None):
+    def __init__(
+        self,
+        message: str = "Santiment rate limited (429)",
+        *,
+        retry_after_sec: float | None = None,
+        reset_at_epoch: float | None = None,
+        reset_source: str | None = None,
+        monthly_exhausted: bool = False,
+        quota: dict[str, int] | None = None,
+    ):
         super().__init__(message)
         self.retry_after_sec = retry_after_sec
+        self.reset_at_epoch = reset_at_epoch
+        self.reset_source = reset_source
+        self.monthly_exhausted = bool(monthly_exhausted)
+        self.quota = dict(quota or {})
 
 
 class SantimentClient:
@@ -118,6 +337,8 @@ class SantimentClient:
         self.leverage_research_fallback = bool(leverage_research_fallback)
         self._session = requests.Session()
         self._last_request_at = 0.0
+        # Last x-ratelimit-* remaining/limit values seen (for /health and logs).
+        self.quota: dict[str, int] = {}
         if self.api_key:
             self._session.headers.update(
                 {
@@ -151,28 +372,24 @@ class SantimentClient:
             timeout=self.timeout,
         )
         if resp.status_code == 429:
-            retry = None
-            try:
-                ra = resp.headers.get("Retry-After")
-                if ra is not None:
-                    retry = float(ra)
-            except Exception:
-                retry = None
-            # Body sometimes has human text "Try again in N seconds"
             try:
                 text = resp.text or ""
-                if "Try again in" in text and retry is None:
-                    import re
-
-                    m = re.search(r"Try again in\s+(\d+)\s+seconds", text, re.I)
-                    if m:
-                        retry = float(m.group(1))
             except Exception:
-                pass
+                text = ""
+            info = parse_rate_limit_response(resp.headers, text)
+            if info["quota"]:
+                self.quota = dict(info["quota"])
             raise RateLimitError(
                 "Santiment rate limited (429)",
-                retry_after_sec=retry,
+                retry_after_sec=info["retry_after_sec"],
+                reset_at_epoch=info["reset_at_epoch"],
+                reset_source=info["reset_source"],
+                monthly_exhausted=info["monthly_exhausted"],
+                quota=info["quota"],
             )
+        quota = parse_quota_headers(resp.headers)
+        if quota:
+            self.quota = quota
         if resp.status_code != 200:
             raise RuntimeError(f"Santiment HTTP {resp.status_code}: {resp.text[:200]}")
         body = resp.json()
@@ -334,6 +551,7 @@ class SantimentClient:
         research_only: list[str] = []
         rate_limited = False
         rate_limit_retry_sec: float | None = None
+        rate_limit_info: dict[str, Any] = {}
 
         from_iso, to_iso = self._recent_window()
 
@@ -445,11 +663,20 @@ class SantimentClient:
         except RateLimitError as e:
             rate_limited = True
             rate_limit_retry_sec = e.retry_after_sec
+            rate_limit_info = {
+                "rate_limit_reset_at_epoch": getattr(e, "reset_at_epoch", None),
+                "rate_limit_reset_source": getattr(e, "reset_source", None),
+                "rate_limit_monthly_exhausted": bool(getattr(e, "monthly_exhausted", False)),
+            }
             log.warning(
-                "Santiment rate limit — stopping cycle early (ok=%s fail=%s retry=%s)",
+                "Santiment rate limit — stopping cycle early (ok=%s fail=%s retry=%s "
+                "source=%s monthly=%s quota=%s)",
                 len(metrics_ok),
                 len(metrics_failed),
                 rate_limit_retry_sec,
+                rate_limit_info["rate_limit_reset_source"],
+                rate_limit_info["rate_limit_monthly_exhausted"],
+                getattr(e, "quota", None) or {},
             )
 
         meta: dict[str, Any] = {
@@ -465,6 +692,8 @@ class SantimentClient:
             "fresh_max_age_days": FRESH_MAX_AGE_DAYS,
             "rate_limited": rate_limited,
             "rate_limit_retry_sec": rate_limit_retry_sec,
+            **rate_limit_info,
+            "quota": dict(self.quota),
             "metric_profile": (
                 "full"
                 if (self.fetch_dev or self.fetch_social or self.fetch_leverage)
