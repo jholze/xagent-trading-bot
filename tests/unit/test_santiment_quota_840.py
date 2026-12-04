@@ -354,10 +354,16 @@ def test_default_poll_hourly_and_ttl_above_poll(clean_env):
 
 
 def test_env_overrides_poll_and_ttl_follows(clean_env):
+    # #844 (spec change): an env poll below the 3600 s floor / budget is raised;
+    # a longer env poll is still honoured and the ttl follows it.
     clean_env.setenv("POLL_INTERVAL_SEC", "1800")
     cfg = load_config()
-    assert cfg["poll_interval_sec"] == 1800
-    assert cfg["ttl_sec"] == 3600
+    assert cfg["poll_interval_sec"] == 3600
+    assert cfg["ttl_sec"] == 7200
+    clean_env.setenv("POLL_INTERVAL_SEC", "7200")
+    cfg = load_config()
+    assert cfg["poll_interval_sec"] == 7200
+    assert cfg["ttl_sec"] == 14400
 
 
 def test_ttl_not_above_poll_is_raised(clean_env):
@@ -719,10 +725,11 @@ def test_hold_window_configurable_and_capped(clean_env):
     last_good = {"ttl_sec": 7200}
     cfg = load_config()
     assert cfg["hold_max_age_sec"] == 14400
-    assert sidecar_main.hold_window_sec(cfg, last_good) == 14400 - sidecar_main.HOLD_SAFETY_SEC == 14100
+    # #843 LOW F (spec change): HOLD_SAFETY_SEC 300 -> 900, effective default 14,100 -> 13,500 s.
+    assert sidecar_main.hold_window_sec(cfg, last_good) == 14400 - sidecar_main.HOLD_SAFETY_SEC == 13500
     assert sidecar_main.hold_window_sec(dict(cfg, hold_max_age_sec=3600), last_good) == 3600
     # Never beyond the bot freshness window, whatever is configured.
-    assert sidecar_main.hold_window_sec(dict(cfg, hold_max_age_sec=10**7), last_good) == 14400 - 300
+    assert sidecar_main.hold_window_sec(dict(cfg, hold_max_age_sec=10**7), last_good) == 14400 - 900
     clean_env.setenv("SANTIMENT_HOLD_MAX_AGE_SEC", "0")
     cfg0 = load_config()
     assert sidecar_main.hold_window_sec(cfg0, last_good) == 0
