@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
@@ -80,6 +81,10 @@ def state():
             "rate_limit_resume_at": None,
             "rate_limit_source": None,
             "quota": {},
+            "degraded_meta": None,
+            "degraded_published": False,
+            "current_cycle_measured": None,
+            "consecutive_poll_errors": 0,
         }
     )
     sidecar_main._STATE.pop("_prev_pushed", None)
@@ -714,7 +719,7 @@ def test_hold_window_configurable_and_capped(clean_env):
     last_good = {"ttl_sec": 7200}
     cfg = load_config()
     assert cfg["hold_max_age_sec"] == 14400
-    assert sidecar_main.hold_window_sec(cfg, last_good) == 14400 - sidecar_main.HOLD_SAFETY_SEC
+    assert sidecar_main.hold_window_sec(cfg, last_good) == 14400 - sidecar_main.HOLD_SAFETY_SEC == 14100
     assert sidecar_main.hold_window_sec(dict(cfg, hold_max_age_sec=3600), last_good) == 3600
     # Never beyond the bot freshness window, whatever is configured.
     assert sidecar_main.hold_window_sec(dict(cfg, hold_max_age_sec=10**7), last_good) == 14400 - 300
@@ -731,3 +736,117 @@ def test_hold_disabled_publishes_unmeasured_immediately(state):
     assert snap["measured"] is False
     assert pub.call_count == 2  # forced push of the unmeasured snapshot
     assert pub.call_args[0][0]["measured"] is False
+
+
+# ---------------------------------------------------------------- review #841 round 2
+
+
+def test_recovery_late_in_hold_is_pushed_and_stays_fail_closed(state, clean_env):
+    """Review r2 HIGH A. Good poll t0, 429 with a known 9,000 s reset at t0+3600, heartbeat
+    ticks re-push the held copy, recovery poll at t0+12720 with heartbeat NOT due: the
+    recovered snapshot must reach the bot at once; at recovery + 2 x ttl - 1 s the
+    Santiment layer is still fresh (no silent drop). Failed on f1d3922f."""
+    from services.santiment.store import get_latest_snapshot, reset_for_tests
+
+    raw = _committed_config()
+    cfg = dict(load_config(), bot_ingest_url="http://127.0.0.1:9/ingest", dry_run=False)
+    t0 = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc).timestamp()
+    clock = _Clock(t0)
+    reset_for_tests()
+    try:
+        with _sim_env(clock):
+            sidecar_main.run_once(cfg, _client(FeatureFetchResult(features=_good_features(), meta={})))
+            clock.t = t0 + 3600
+            rl = _rl_result(
+                rate_limit_retry_sec=9000.0,
+                rate_limit_reset_at_epoch=clock.t + 9000,
+                rate_limit_reset_source="x-ratelimit-reset",
+            )
+            sidecar_main.run_once(cfg, _client(rl))
+            for t in (t0 + 7200, t0 + 10800):
+                clock.t = t
+                sidecar_main.publish_tick(cfg, clock.t)
+                _assert_fail_closed_holds(raw, f"tick t0+{t - t0:.0f}")
+            assert get_latest_snapshot()["held"] is True
+            clock.t = t0 + 12720  # 1,920 s since the last push: heartbeat not due
+            recovered = sidecar_main.run_once(cfg, _client(FeatureFetchResult(features=_good_features(), meta={})))
+            bot = get_latest_snapshot()
+            assert bot["as_of"] == recovered["as_of"]
+            assert not bot.get("held")
+            clock.t = t0 + 12720 + 2 * cfg["ttl_sec"] - 1
+            bias = _assert_fail_closed_holds(raw, "recovery + 2 x ttl - 1 s")
+            san = bias["layers"]["santiment"]
+            assert san["active"] and san["fresh"] and san["measured"]
+    finally:
+        reset_for_tests()
+
+
+def test_recovery_after_unmeasured_phase_is_pushed(state):
+    """Mirror case: after the hold expired and unmeasured was published, a recovered
+    snapshot with the same regime is pushed at once (no extra poll of deny)."""
+    # size_delta 0.5: unmeasured NEUTRAL 1.0 vs measured NEUTRAL 0.85 is "unchanged" for should_push.
+    cfg = _cfg(hold_max_age_sec=0, size_delta_push=0.5)
+    with patch.object(sidecar_main, "publish_snapshot", return_value=(True, "ok")) as pub:
+        sidecar_main.run_once(cfg, _client(FeatureFetchResult(features={}, meta={"metrics_failed": ["x"]})))
+        assert pub.call_args[0][0]["measured"] is False
+        n = pub.call_count
+        rec = sidecar_main.run_once(
+            cfg,
+            _client(
+                FeatureFetchResult(
+                    features={"btc_daa_delta_1d": 0.0, "eth_daa_delta_1d": 0.0, "btc_vol_1d": 0.02, "eth_vol_1d": 0.02},
+                    meta={},
+                )
+            ),
+        )
+    assert rec["regime"] == "NEUTRAL"
+    assert rec["measured"] is True
+    assert pub.call_count == n + 1
+    assert pub.call_args[0][0]["measured"] is True
+
+
+def test_failed_unmeasured_push_retries_soon(state):
+    """Review r2 LOW B: the forced unmeasured push at hold expiry fails -> short retry tick."""
+    cfg = _cfg()
+    old = (datetime.now(timezone.utc) - timedelta(seconds=14200)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    state["last_good_snapshot"] = {"as_of": old, "ttl_sec": 7200, "measured": True, "regime": "NEUTRAL"}
+    state["degraded_meta"] = {"rate_limited": True}
+    state["holding_last_good"] = True
+    now = time.time()
+    with patch.object(sidecar_main, "publish_snapshot", return_value=(False, "http_502")):
+        sidecar_main.publish_tick(cfg, now)
+    assert state["holding_last_good"] is False
+    assert state["degraded_published"] is False
+    wait = sidecar_main.next_sleep_sec(cfg, now + 30 * 86400, now=now)
+    assert wait == sidecar_main.DEGRADED_PUSH_RETRY_SEC
+    assert 60 <= wait <= 300 and wait < sidecar_main.HOLD_SAFETY_SEC
+    with patch.object(sidecar_main, "publish_snapshot", return_value=(True, "ok")) as pub:
+        sidecar_main.publish_tick(cfg, now + wait)
+    assert pub.call_count == 1 and pub.call_args[0][0]["measured"] is False
+    assert state["degraded_published"] is True
+    assert sidecar_main.next_sleep_sec(cfg, now + 30 * 86400, now=now + wait) == 3600
+
+
+def test_cold_start_first_poll_error_retries_before_unmeasured(state):
+    """Review r2 LOW C: cold start, first exception -> no unmeasured publish, short retry;
+    second exception -> unmeasured published, back-off from poll interval."""
+    cfg = _cfg()
+    with patch.object(sidecar_main, "publish_snapshot", return_value=(True, "ok")) as pub:
+        b1 = sidecar_main.handle_poll_error(cfg, RuntimeError("boom"), cfg["poll_interval_sec"])
+        assert b1 == sidecar_main.COLD_START_RETRY_SEC
+        assert pub.call_count == 0
+        assert state["degraded_meta"] is None
+        b2 = sidecar_main.handle_poll_error(cfg, RuntimeError("boom"), b1)
+    assert b2 == cfg["poll_interval_sec"]  # max(2 x 300, 3600)
+    assert pub.call_count == 1 and pub.call_args[0][0]["measured"] is False
+
+
+def test_first_poll_error_with_last_good_backs_off_poll_interval(state):
+    cfg = _cfg()
+    with patch.object(sidecar_main, "publish_snapshot", return_value=(True, "ok")):
+        sidecar_main.run_once(cfg, _client(FeatureFetchResult(features=_good_features(), meta={})))
+        b1 = sidecar_main.handle_poll_error(cfg, RuntimeError("boom"), cfg["poll_interval_sec"])
+        b2 = sidecar_main.handle_poll_error(cfg, RuntimeError("boom"), b1)
+    assert b1 == cfg["poll_interval_sec"]
+    assert b2 == cfg["rate_limit_backoff_sec"]  # min(7200, max(7200, 3600))
+    assert state["holding_last_good"] is True and state["hold_reason"] == "poll_error"

@@ -54,10 +54,17 @@ _STATE = {
     "degraded_meta": None,
     "degraded_published": False,
     "current_cycle_measured": None,
+    "consecutive_poll_errors": 0,
 }
 
 # The hold ends this long before the bot's freshness window (2 x ttl) would.
 HOLD_SAFETY_SEC = 300
+# Retry interval for a failed unmeasured push (must fit inside HOLD_SAFETY_SEC).
+DEGRADED_PUSH_RETRY_SEC = 120
+# Cold start: a first poll exception is retried after this delay before publishing
+# unmeasured (a fresh process must not overwrite the bot's still-fresh snapshot
+# because of one transient error).
+COLD_START_RETRY_SEC = 300
 
 
 def _utc_iso(epoch: float) -> str:
@@ -198,6 +205,7 @@ def run_once(cfg: dict, client: SantimentClient) -> dict:
             "social_fresh": False,
             "lagged_excluded_from_policy": True,
         }
+    _STATE["consecutive_poll_errors"] = 0  # the fetch itself did not raise
     if meta.get("quota"):
         _STATE["quota"] = dict(meta["quota"])
     if meta.get("rate_limited"):
@@ -234,13 +242,22 @@ def run_once(cfg: dict, client: SantimentClient) -> dict:
     good = bool(snap.get("measured")) and not meta.get("rate_limited")
     _STATE["current_cycle_measured"] = good
     if good:
+        prev = _STATE.get("_prev_pushed") or {}
+        # Recovery from a hold / unmeasured phase: push at once. should_push only
+        # compares regime/sensor/size, so an unchanged regime would otherwise wait
+        # for the heartbeat while the bot's held copy ages out (#841 review r2).
+        was_degraded = (
+            _STATE.get("degraded_meta") is not None
+            or bool(prev.get("held"))
+            or (bool(prev) and not prev.get("measured", True))
+        )
         _STATE["last_good_snapshot"] = snap
         _STATE["degraded_meta"] = None
         _STATE["degraded_published"] = False
         _STATE["holding_last_good"] = False
         _STATE["hold_reason"] = None
         _STATE["last_snapshot"] = snap
-        _push(cfg, snap, now)
+        _push(cfg, snap, now, force=was_degraded)
         return snap
     _STATE["degraded_meta"] = dict(meta)
     return publish_degraded(cfg, now, built=snap)
@@ -320,6 +337,9 @@ def next_sleep_sec(cfg: dict, next_poll_at: float, *, now: float | None = None) 
     wait = max(0.0, next_poll_at - now)
     if _STATE.get("degraded_meta") is not None:
         tick = max(60.0, float(min(cfg["heartbeat_sec"], cfg["ttl_sec"])))
+        if not _STATE.get("holding_last_good") and not _STATE.get("degraded_published"):
+            # The forced unmeasured push failed: retry soon, inside HOLD_SAFETY_SEC.
+            tick = min(tick, DEGRADED_PUSH_RETRY_SEC)
         wait = min(wait, tick)
         last_good = _STATE.get("last_good_snapshot")
         if _STATE.get("holding_last_good") and last_good is not None:
@@ -410,6 +430,44 @@ def _hold_last_good(cfg: dict, last_good: dict, *, meta: dict, now: float) -> di
     return held
 
 
+def handle_poll_error(cfg: dict, exc: Exception, prev_backoff: float) -> float:
+    """After a poll exception: publish degraded state and return the next back-off.
+
+    First error: back off ``poll_interval_sec`` (not doubled). Cold start (no good
+    snapshot yet) first error: publish nothing and retry after
+    ``COLD_START_RETRY_SEC`` (pre-#840 behaviour for a single transient error).
+    Later errors: doubling, capped at ``rate_limit_backoff_sec``; publish via
+    ``publish_degraded`` (hold within the window, else unmeasured).
+    """
+    poll = float(cfg["poll_interval_sec"])
+    _STATE["last_error"] = str(exc)
+    _STATE["current_cycle_measured"] = False
+    n = int(_STATE.get("consecutive_poll_errors") or 0) + 1
+    _STATE["consecutive_poll_errors"] = n
+    if n == 1 and _STATE.get("last_good_snapshot") is None:
+        log.warning("first poll error on cold start — retry in %ss before publishing unmeasured", COLD_START_RETRY_SEC)
+        return float(min(poll, COLD_START_RETRY_SEC))
+    if n == 1:
+        backoff = poll
+    else:
+        backoff = min(
+            float(cfg.get("rate_limit_backoff_sec") or 7200),
+            max(float(prev_backoff) * 2, poll),
+        )
+    _STATE["degraded_meta"] = {
+        "metrics_ok": [],
+        "metrics_failed": ["poll_error"],
+        "policy_inputs": [],
+        "social_fresh": False,
+        "lagged_excluded_from_policy": True,
+    }
+    try:
+        publish_degraded(cfg, time.time())
+    except Exception as e2:
+        log.exception("degraded publish failed: %s", e2)
+    return backoff
+
+
 def log_call_budget(cfg: dict) -> int:
     """Log projected monthly calls; warn above SANTIMENT_MONTHLY_CALL_BUDGET."""
     projected = projected_monthly_calls(cfg)
@@ -487,24 +545,8 @@ def main() -> None:
                 else:
                     backoff = cfg["poll_interval_sec"]
             except Exception as e:
-                _STATE["last_error"] = str(e)
                 log.exception("poll cycle failed: %s", e)
-                backoff = min(
-                    float(cfg.get("rate_limit_backoff_sec") or 7200),
-                    max(backoff * 2, cfg["poll_interval_sec"]),
-                )
-                _STATE["current_cycle_measured"] = False
-                _STATE["degraded_meta"] = {
-                    "metrics_ok": [],
-                    "metrics_failed": ["poll_error"],
-                    "policy_inputs": [],
-                    "social_fresh": False,
-                    "lagged_excluded_from_policy": True,
-                }
-                try:
-                    publish_degraded(cfg, time.time())
-                except Exception as e2:
-                    log.exception("degraded publish failed: %s", e2)
+                backoff = handle_poll_error(cfg, e, backoff)
             next_poll_at = time.time() + backoff
         else:
             try:
@@ -513,6 +555,7 @@ def main() -> None:
                 _STATE["last_error"] = str(e)
                 log.exception("publish tick failed: %s", e)
         time.sleep(next_sleep_sec(cfg, next_poll_at))
+
 
 if __name__ == "__main__":
     main()
