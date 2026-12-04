@@ -50,7 +50,14 @@ _STATE = {
     "quota": {},
     "projected_monthly_calls": None,
     "monthly_call_budget": None,
+    # Meta of the last poll without good data (None after a good poll).
+    "degraded_meta": None,
+    "degraded_published": False,
+    "current_cycle_measured": None,
 }
+
+# The hold ends this long before the bot's freshness window (2 x ttl) would.
+HOLD_SAFETY_SEC = 300
 
 
 def _utc_iso(epoch: float) -> str:
@@ -143,7 +150,9 @@ class _HealthHandler(BaseHTTPRequestHandler):
             "social_fresh": meta.get("social_fresh"),
             "scores": snap.get("scores") or {},
             "rationale": snap.get("rationale"),
-            "measured": snap.get("measured"),
+            # False while holding: the current data is not measured (#840 review).
+            "measured": bool(snap.get("measured")) and not _STATE.get("holding_last_good"),
+            "current_cycle_measured": _STATE.get("current_cycle_measured"),
             "holding_last_good": bool(_STATE.get("holding_last_good")),
             "hold_reason": _STATE.get("hold_reason"),
             "last_good_as_of": (last_good or {}).get("as_of"),
@@ -223,61 +232,160 @@ def run_once(cfg: dict, client: SantimentClient) -> dict:
     _STATE["polls"] += 1
     now = time.time()
     good = bool(snap.get("measured")) and not meta.get("rate_limited")
-    last_good = _STATE.get("last_good_snapshot")
+    _STATE["current_cycle_measured"] = good
     if good:
         _STATE["last_good_snapshot"] = snap
+        _STATE["degraded_meta"] = None
+        _STATE["degraded_published"] = False
         _STATE["holding_last_good"] = False
         _STATE["hold_reason"] = None
-    elif last_good is not None:
-        return _hold_last_good(cfg, last_good, meta=meta, now=now)
-    # Cold start (no good snapshot yet): publish as before (unmeasured -> bot fail_closed).
-    _STATE["last_snapshot"] = snap
-    heartbeat_due = (now - float(_STATE["last_push_at"] or 0)) >= cfg["heartbeat_sec"]
-    if should_push(
-        None if _STATE["pushes"] == 0 else _STATE.get("_prev_pushed"),
-        snap,
-        size_delta=cfg["size_delta_push"],
-        heartbeat_due=heartbeat_due or _STATE["pushes"] == 0,
-    ):
-        ok, msg = publish_snapshot(
-            snap,
-            url=cfg["bot_ingest_url"],
-            token=cfg["bot_ingest_token"],
-            dry_run=cfg["dry_run"] or not cfg["bot_ingest_url"],
-        )
-        if ok:
-            _STATE["pushes"] += 1
-            _STATE["last_push_at"] = now
-            _STATE["_prev_pushed"] = snap
-            _STATE["last_error"] = ""
-            log.info(
-                "pushed regime=%s size_mult=%s conf=%.2f lag=%s ok=%s profile=%s (%s)",
-                snap["regime"],
-                snap["size_mult"],
-                snap["confidence"],
-                (snap.get("meta") or {}).get("data_lag_days_max"),
-                len((snap.get("meta") or {}).get("metrics_ok") or []),
-                (snap.get("meta") or {}).get("metric_profile"),
-                msg,
+        _STATE["last_snapshot"] = snap
+        _push(cfg, snap, now)
+        return snap
+    _STATE["degraded_meta"] = dict(meta)
+    return publish_degraded(cfg, now, built=snap)
+
+
+def hold_window_sec(cfg: dict, last_good: dict) -> float:
+    """Max age of the last good snapshot the sidecar keeps publishing (#840).
+
+    ``SANTIMENT_HOLD_MAX_AGE_SEC`` (default 2 x ttl), never beyond the bot's own
+    freshness window (``2 x ttl_sec`` of that snapshot) minus ``HOLD_SAFETY_SEC``.
+    The hold must end while the bot still sees the snapshot as fresh: a stale
+    Santiment layer with ``santiment_risk_fail_open=true`` is dropped (inactive),
+    and fusion would then not degrade. Ending the hold early and publishing an
+    unmeasured snapshot keeps the layer active + unmeasured -> degraded -> deny.
+    """
+    ttl = int(last_good.get("ttl_sec") or cfg.get("ttl_sec") or 0)
+    bot_window = 2.0 * ttl - HOLD_SAFETY_SEC
+    configured = cfg.get("hold_max_age_sec")
+    if configured is None:
+        configured = 2.0 * ttl
+    return max(0.0, min(float(configured), bot_window))
+
+
+def publish_degraded(cfg: dict, now: float, *, built: dict | None = None) -> dict:
+    """Publish for a cycle without good data. Makes no API call.
+
+    Called after a rate-limited / unmeasured / failed poll (``built`` = that
+    cycle's snapshot) and between polls by ``publish_tick`` (``built`` = None ->
+    a fresh unmeasured snapshot). Holds the last good snapshot inside the hold
+    window; afterwards (and on cold start) publishes the unmeasured snapshot as
+    before #840, so the bot's Santiment layer stays active + unmeasured.
+    """
+    meta = _STATE.get("degraded_meta") or {}
+    last_good = _STATE.get("last_good_snapshot")
+    if last_good is not None:
+        age = snapshot_age_sec(last_good, now=now)
+        if age is not None and age <= hold_window_sec(cfg, last_good):
+            return _hold_last_good(cfg, last_good, meta=meta, now=now)
+        if _STATE.get("holding_last_good"):
+            log.warning(
+                "hold window expired for last good as_of=%s age=%ss — publishing unmeasured "
+                "(bot degrades; fail_closed applies)",
+                last_good.get("as_of"),
+                round(age, 1) if age is not None else None,
             )
-        else:
-            _STATE["last_error"] = msg
-            log.warning("push failed: %s", msg)
-    else:
+    _STATE["holding_last_good"] = False
+    _STATE["hold_reason"] = None
+    if built is None:
+        built = build_snapshot(
+            {},
+            meta=meta,
+            schema_version=cfg["schema_version"],
+            ttl_sec=cfg["ttl_sec"],
+        )
+    _STATE["last_snapshot"] = built
+    # First unmeasured publish after a hold / good poll goes out at once:
+    # should_push does not compare `measured`.
+    if _push(cfg, built, now, force=not _STATE.get("degraded_published")):
+        _STATE["degraded_published"] = True
+    return built
+
+
+def publish_tick(cfg: dict, now: float | None = None) -> dict | None:
+    """Between polls (no API call): keep what the bot sees honest during a long backoff.
+
+    A monthly back-off can last weeks. Without this, the last published snapshot
+    would age past the bot's freshness window and the layer would be dropped.
+    """
+    if _STATE.get("degraded_meta") is None:
+        return None
+    return publish_degraded(cfg, time.time() if now is None else float(now))
+
+
+def next_sleep_sec(cfg: dict, next_poll_at: float, *, now: float | None = None) -> float:
+    """Sleep until the next poll; while degraded, wake for heartbeats / hold expiry."""
+    now = time.time() if now is None else float(now)
+    wait = max(0.0, next_poll_at - now)
+    if _STATE.get("degraded_meta") is not None:
+        tick = max(60.0, float(min(cfg["heartbeat_sec"], cfg["ttl_sec"])))
+        wait = min(wait, tick)
+        last_good = _STATE.get("last_good_snapshot")
+        if _STATE.get("holding_last_good") and last_good is not None:
+            age = snapshot_age_sec(last_good, now=now) or 0.0
+            wait = min(wait, max(0.0, hold_window_sec(cfg, last_good) - age) + 1.0)
+    return max(1.0, wait)
+
+
+def _push(cfg: dict, snap: dict, now: float, *, force: bool = False) -> bool:
+    heartbeat_due = (now - float(_STATE["last_push_at"] or 0)) >= cfg["heartbeat_sec"]
+    if not (
+        force
+        or should_push(
+            None if _STATE["pushes"] == 0 else _STATE.get("_prev_pushed"),
+            snap,
+            size_delta=cfg["size_delta_push"],
+            heartbeat_due=heartbeat_due or _STATE["pushes"] == 0,
+        )
+    ):
         log.info("no push (unchanged) regime=%s", snap.get("regime"))
-    return snap
+        return False
+    ok, msg = publish_snapshot(
+        snap,
+        url=cfg["bot_ingest_url"],
+        token=cfg["bot_ingest_token"],
+        dry_run=cfg["dry_run"] or not cfg["bot_ingest_url"],
+    )
+    if not ok:
+        _STATE["last_error"] = msg
+        log.warning("push failed: %s", msg)
+        return False
+    _STATE["pushes"] += 1
+    _STATE["last_push_at"] = now
+    _STATE["_prev_pushed"] = snap
+    _STATE["last_error"] = ""
+    log.info(
+        "pushed regime=%s size_mult=%s conf=%.2f measured=%s held=%s as_of=%s lag=%s ok=%s "
+        "profile=%s (%s)",
+        snap.get("regime"),
+        snap.get("size_mult"),
+        float(snap.get("confidence") or 0),
+        snap.get("measured"),
+        bool(snap.get("held")),
+        snap.get("as_of"),
+        (snap.get("meta") or {}).get("data_lag_days_max"),
+        len((snap.get("meta") or {}).get("metrics_ok") or []),
+        (snap.get("meta") or {}).get("metric_profile"),
+        msg,
+    )
+    return True
 
 
 def _hold_last_good(cfg: dict, last_good: dict, *, meta: dict, now: float) -> dict:
     """Keep the last measured snapshot instead of publishing an unmeasured one (#840).
 
     The held copy keeps the ORIGINAL ``as_of``/``ttl_sec``/``measured``; it only adds
-    ``held``/``age_sec``/``hold_reason``. The bot judges staleness from ``as_of``
-    and TTL, so once it is older than its TTL window the bot still degrades and,
-    with ``fail_closed_guards=deny``, denies. It is re-published on heartbeat only
-    (e.g. after a bot restart), never with a refreshed timestamp.
+    ``held``/``age_sec``/``hold_reason``. Only used inside ``hold_window_sec``, i.e.
+    while the bot still sees it as fresh. Re-published on heartbeat only (e.g. after
+    a bot restart), never with a refreshed timestamp.
     """
-    reason = "rate_limited" if meta.get("rate_limited") else "unmeasured"
+    if meta.get("rate_limited"):
+        reason = "rate_limited"
+    elif "poll_error" in (meta.get("metrics_failed") or []):
+        reason = "poll_error"
+    else:
+        reason = "unmeasured"
     age = snapshot_age_sec(last_good, now=now)
     held = dict(last_good)
     held["held"] = True
@@ -288,28 +396,17 @@ def _hold_last_good(cfg: dict, last_good: dict, *, meta: dict, now: float) -> di
     _STATE["last_snapshot"] = held
     if not _STATE.get("_hold_logged_for") == last_good.get("as_of"):
         log.warning(
-            "keeping last good snapshot as_of=%s age=%ss (%s) — not publishing unmeasured",
+            "keeping last good snapshot as_of=%s age=%ss (%s) until age %.0fs — "
+            "not publishing unmeasured yet",
             last_good.get("as_of"),
             held["age_sec"],
             reason,
+            hold_window_sec(cfg, last_good),
         )
         _STATE["_hold_logged_for"] = last_good.get("as_of")
     heartbeat_due = (now - float(_STATE["last_push_at"] or 0)) >= cfg["heartbeat_sec"]
     if heartbeat_due:
-        ok, msg = publish_snapshot(
-            held,
-            url=cfg["bot_ingest_url"],
-            token=cfg["bot_ingest_token"],
-            dry_run=cfg["dry_run"] or not cfg["bot_ingest_url"],
-        )
-        if ok:
-            _STATE["pushes"] += 1
-            _STATE["last_push_at"] = now
-            _STATE["last_error"] = ""
-            log.info("re-pushed last good as_of=%s age=%ss (%s)", held.get("as_of"), held["age_sec"], msg)
-        else:
-            _STATE["last_error"] = msg
-            log.warning("push failed: %s", msg)
+        _push(cfg, held, now, force=True)
     return held
 
 
@@ -343,10 +440,12 @@ def main() -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
     log.info(
-        "starting santiment sidecar poll=%ss ttl=%ss heartbeat=%ss profile=%s delay=%.2fs "
-        "dry_run=%s ingest=%s",
+        "starting santiment sidecar poll=%ss ttl=%ss hold_max_age=%ss projected_calls_month=%d "
+        "heartbeat=%ss profile=%s delay=%.2fs dry_run=%s ingest=%s",
         cfg["poll_interval_sec"],
         cfg["ttl_sec"],
+        cfg.get("hold_max_age_sec"),
+        projected_monthly_calls(cfg),
         cfg["heartbeat_sec"],
         cfg.get("metric_profile"),
         cfg.get("inter_request_delay_sec"),
@@ -372,28 +471,48 @@ def main() -> None:
         leverage_research_fallback=bool(cfg.get("leverage_research_fallback")),
     )
     backoff = cfg["poll_interval_sec"]
+    next_poll_at = 0.0
     while True:
-        try:
-            run_once(cfg, client)
-            extra = _STATE.get("next_backoff_sec")
-            if extra is not None:
-                backoff = max(cfg["poll_interval_sec"], float(extra))
-                log.info(
-                    "next poll in %.0fs at %s UTC (rate-limit backoff)",
-                    backoff,
-                    _STATE.get("rate_limit_resume_at"),
+        if time.time() >= next_poll_at:
+            try:
+                run_once(cfg, client)
+                extra = _STATE.get("next_backoff_sec")
+                if extra is not None:
+                    backoff = max(cfg["poll_interval_sec"], float(extra))
+                    log.info(
+                        "next poll in %.0fs at %s UTC (rate-limit backoff)",
+                        backoff,
+                        _STATE.get("rate_limit_resume_at"),
+                    )
+                else:
+                    backoff = cfg["poll_interval_sec"]
+            except Exception as e:
+                _STATE["last_error"] = str(e)
+                log.exception("poll cycle failed: %s", e)
+                backoff = min(
+                    float(cfg.get("rate_limit_backoff_sec") or 7200),
+                    max(backoff * 2, cfg["poll_interval_sec"]),
                 )
-            else:
-                backoff = cfg["poll_interval_sec"]
-        except Exception as e:
-            _STATE["last_error"] = str(e)
-            log.exception("poll cycle failed: %s", e)
-            backoff = min(
-                float(cfg.get("rate_limit_backoff_sec") or 7200),
-                max(backoff * 2, cfg["poll_interval_sec"]),
-            )
-        time.sleep(backoff)
-
+                _STATE["current_cycle_measured"] = False
+                _STATE["degraded_meta"] = {
+                    "metrics_ok": [],
+                    "metrics_failed": ["poll_error"],
+                    "policy_inputs": [],
+                    "social_fresh": False,
+                    "lagged_excluded_from_policy": True,
+                }
+                try:
+                    publish_degraded(cfg, time.time())
+                except Exception as e2:
+                    log.exception("degraded publish failed: %s", e2)
+            next_poll_at = time.time() + backoff
+        else:
+            try:
+                publish_tick(cfg)
+            except Exception as e:
+                _STATE["last_error"] = str(e)
+                log.exception("publish tick failed: %s", e)
+        time.sleep(next_sleep_sec(cfg, next_poll_at))
 
 if __name__ == "__main__":
     main()

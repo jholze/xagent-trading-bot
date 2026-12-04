@@ -104,6 +104,9 @@ def load_config() -> dict:
         "rate_limit_reset_margin_sec": max(
             0, _int("SANTIMENT_RATE_LIMIT_RESET_MARGIN_SEC", DEFAULT_RATE_LIMIT_RESET_MARGIN_SEC)
         ),
+        # Max age of the last good snapshot kept while polls fail (default 2 x ttl,
+        # capped at the bot freshness window 2 x ttl minus a safety margin).
+        "hold_max_age_sec": max(0, _int("SANTIMENT_HOLD_MAX_AGE_SEC", 2 * ttl_sec)),
         "monthly_call_budget": max(
             0, _int("SANTIMENT_MONTHLY_CALL_BUDGET", DEFAULT_MONTHLY_CALL_BUDGET)
         ),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -98,13 +99,17 @@ _QUOTA_HEADERS: dict[str, str] = {
     "limit_hour": "x-ratelimit-limit-hour",
     "limit_minute": "x-ratelimit-limit-minute",
 }
-# Reset headers in priority order. Values may be seconds or an epoch timestamp.
+# Generic reset headers in priority order. Values may be seconds or an epoch timestamp.
 _RESET_HEADERS: tuple[str, ...] = (
     "x-ratelimit-reset",
     "retry-after",
-    "x-ratelimit-reset-month",
-    "x-ratelimit-reset-hour",
-    "x-ratelimit-reset-minute",
+)
+# Per-window reset headers (not documented by SanAPI; used only for a window whose
+# x-ratelimit-remaining-<window> is <= 0). Longest window first: it is the binding one.
+_WINDOW_RESET_HEADERS: tuple[tuple[str, str], ...] = (
+    ("month", "x-ratelimit-reset-month"),
+    ("hour", "x-ratelimit-reset-hour"),
+    ("minute", "x-ratelimit-reset-minute"),
 )
 # A numeric reset value above this is an epoch timestamp, not a duration.
 _EPOCH_THRESHOLD = 1_000_000_000
@@ -153,7 +158,7 @@ def parse_reset_value(raw: Any, *, now_epoch: float | None = None) -> float | No
     except ValueError:
         val = None
     if val is not None:
-        if val != val or val < 0:  # NaN / negative
+        if not math.isfinite(val) or val < 0:  # NaN / inf / negative
             return None
         if val > _EPOCH_THRESHOLD * 1000:  # epoch milliseconds
             val = val / 1000.0
@@ -208,7 +213,7 @@ def parse_retry_text(text: str | None) -> float | None:
             found = True
         except ValueError:
             continue
-    return total if found else None
+    return total if found and math.isfinite(total) else None
 
 
 def parse_quota_headers(headers: Any) -> dict[str, int]:
@@ -260,16 +265,25 @@ def parse_rate_limit_response(
     now_epoch = time.time() if now_epoch is None else float(now_epoch)
     retry: float | None = None
     source: str | None = None
+    quota = parse_quota_headers(headers)
     for name in _RESET_HEADERS:
         retry = parse_reset_value(_header(headers, name), now_epoch=now_epoch)
         if retry is not None:
             source = name
             break
     if retry is None:
+        for window, name in _WINDOW_RESET_HEADERS:
+            remaining = quota.get(f"remaining_{window}")
+            if remaining is None or remaining > 0:
+                continue
+            retry = parse_reset_value(_header(headers, name), now_epoch=now_epoch)
+            if retry is not None:
+                source = name
+                break
+    if retry is None:
         retry = parse_retry_text(text)
         if retry is not None:
             source = "body"
-    quota = parse_quota_headers(headers)
     return {
         "retry_after_sec": retry,
         "reset_at_epoch": (now_epoch + retry) if retry is not None else None,

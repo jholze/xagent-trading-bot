@@ -148,7 +148,7 @@ def test_reset_value_http_date():
     assert parse_reset_value(raw, now_epoch=NOW) == pytest.approx(600.0)
 
 
-@pytest.mark.parametrize("raw", [None, "", "abc", "-5", "nan"])
+@pytest.mark.parametrize("raw", [None, "", "abc", "-5", "nan", "inf", "-inf", "1e400"])
 def test_reset_value_missing_or_bad(raw):
     assert parse_reset_value(raw, now_epoch=NOW) is None
 
@@ -178,6 +178,48 @@ def test_rate_limit_response_body_fallback_and_missing():
     info = parse_rate_limit_response({}, "", now_epoch=NOW)
     assert info["retry_after_sec"] is None and info["reset_at_epoch"] is None
     assert info["monthly_exhausted"] is False
+
+
+def test_minute_429_does_not_use_month_reset_header():
+    """Review #841 MEDIUM 3 probe: minute window exhausted, month not -> body/minute reset, not 23 days."""
+    info = parse_rate_limit_response(
+        {
+            "x-ratelimit-reset-month": "2000000",
+            "x-ratelimit-reset-minute": "30",
+            "x-ratelimit-remaining-minute": "0",
+            "x-ratelimit-remaining-month": "800",
+        },
+        "API Rate Limit Reached. Try again in 30 seconds",
+        now_epoch=NOW,
+    )
+    assert info["retry_after_sec"] == 30.0
+    assert info["reset_source"] == "x-ratelimit-reset-minute"
+    assert info["monthly_exhausted"] is False
+
+
+def test_window_reset_header_ignored_when_no_window_exhausted_body_wins():
+    info = parse_rate_limit_response(
+        {"x-ratelimit-reset-month": "2000000", "x-ratelimit-remaining-month": "800"},
+        "Try again in 45 seconds",
+        now_epoch=NOW,
+    )
+    assert info["retry_after_sec"] == 45.0 and info["reset_source"] == "body"
+
+
+def test_month_reset_header_used_when_month_exhausted():
+    info = parse_rate_limit_response(
+        {
+            "x-ratelimit-reset-month": "500000",
+            "x-ratelimit-reset-minute": "30",
+            "x-ratelimit-remaining-month": "0",
+            "x-ratelimit-remaining-minute": "0",
+        },
+        "",
+        now_epoch=NOW,
+    )
+    assert info["retry_after_sec"] == 500000.0
+    assert info["reset_source"] == "x-ratelimit-reset-month"
+    assert info["monthly_exhausted"] is True
 
 
 def test_quota_headers_parsed():
@@ -385,14 +427,14 @@ def test_unmeasured_cycle_keeps_last_good(state):
 
 
 def test_held_age_reflects_original_timestamp(state):
-    old = (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    old = (datetime.now(timezone.utc) - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
     state["last_good_snapshot"] = {"as_of": old, "ttl_sec": 7200, "measured": True, "regime": "NEUTRAL"}
     state["last_push_at"] = 1e18  # heartbeat not due
     with patch.object(sidecar_main, "publish_snapshot") as pub:
         held = sidecar_main.run_once(_cfg(), _client(_rl_result()))
     pub.assert_not_called()
     assert held["as_of"] == old
-    assert 5 * 3600 - 60 <= held["age_sec"] <= 5 * 3600 + 60
+    assert 3 * 3600 - 60 <= held["age_sec"] <= 3 * 3600 + 60
 
 
 def test_cold_start_rate_limited_publishes_unmeasured(state):
@@ -427,6 +469,7 @@ def test_health_exposes_last_good_and_rate_limit(state):
     state["rate_limited"] = True
     state["rate_limit_resume_at"] = "2027-01-01T00:02:00Z"
     state["holding_last_good"] = True
+    state["last_snapshot"] = {"as_of": "2026-12-01T00:00:00Z", "measured": True, "held": True}
     handler = sidecar_main._HealthHandler.__new__(sidecar_main._HealthHandler)
     handler.path = "/health"
     handler.wfile = io.BytesIO()
@@ -440,6 +483,7 @@ def test_health_exposes_last_good_and_rate_limit(state):
     assert body["rate_limited"] is True
     assert body["rate_limit_resume_at"] == "2027-01-01T00:02:00Z"
     assert body["holding_last_good"] is True
+    assert body["measured"] is False  # holding: current data is not measured
 
 
 # ---------------------------------------------------------------- AC6 bot side unchanged
@@ -508,3 +552,182 @@ def test_healthy_hourly_poll_never_stale_between_polls(clean_env):
     snap = _held(age_sec=cfg["poll_interval_sec"] + 300, ttl=cfg["ttl_sec"])
     assert snapshot_is_fresh(snap)
     assert os.environ.get("POLL_INTERVAL_SEC") is None
+
+
+# ---------------------------------------------------------------- review #841 BLOCKER 1 / HIGH 2
+
+
+class _Clock:
+    def __init__(self, t: float):
+        self.t = float(t)
+
+    def time(self) -> float:
+        return self.t
+
+    def dt_class(self):
+        clock = self
+
+        class _FakeDT(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.fromtimestamp(clock.t, tz=tz or timezone.utc)
+
+        return _FakeDT
+
+
+def _committed_config() -> dict:
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    with open(root / "config.json", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _oracle_fresh_measured(clock):
+    def _pol(config_raw=None):
+        return {
+            "active": True,
+            "fresh": True,
+            "measured": True,
+            "regime": "NEUTRAL",
+            "state": "NEUTRAL",
+            "size_mult": 1.0,
+            "sensor_policy": "active",
+            "block_buys": False,
+            "apply_size_mult": True,
+            "apply_sensor_policy": True,
+            "as_of": datetime.fromtimestamp(clock.t, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "rationale": "test oracle",
+        }
+
+    return _pol
+
+
+def _sim_env(clock):
+    """Patch sidecar + bot store clocks, route publishes into the bot store, fresh oracle."""
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+
+    from services.santiment import store as san_store
+    from services.santiment.sidecar import snapshot as snap_mod
+
+    def _publish(snapshot, **_kw):
+        san_store.store_snapshot(snapshot)
+        return True, "ok"
+
+    stack = ExitStack()
+    stack.enter_context(patch.object(sidecar_main, "time", SimpleNamespace(time=clock.time, sleep=lambda s: None)))
+    stack.enter_context(patch.object(snap_mod, "datetime", clock.dt_class()))
+    stack.enter_context(patch.object(san_store, "datetime", clock.dt_class()))
+    stack.enter_context(patch.object(san_store, "_redis_set", return_value=False))
+    stack.enter_context(patch.object(san_store, "_redis_get", return_value=None))
+    stack.enter_context(patch.object(sidecar_main, "publish_snapshot", side_effect=_publish))
+    stack.enter_context(
+        patch("services.market_policy_fusion.get_market_oracle_policy", side_effect=_oracle_fresh_measured(clock))
+    )
+    return stack
+
+
+def _assert_fail_closed_holds(raw_cfg, label):
+    """Invariant: Santiment is either an active fresh measured layer, or fusion is degraded + deny."""
+    from services.market_policy_fusion import get_global_market_bias
+
+    bias = get_global_market_bias(raw_cfg)
+    san = bias["layers"]["santiment"]
+    if san["active"] and san["fresh"] and san["measured"]:
+        return bias
+    assert bias["degraded"] is True, f"{label}: santiment layer {san} but degraded=False (no deny)"
+    assert bias["sentiment"] is None, f"{label}: deny branch did not fire"
+    return bias
+
+
+def test_committed_config_long_rate_limit_sequence_stays_fail_closed(state, clean_env):
+    """Review #841 BLOCKER 1 / HIGH 2. Committed config.json: santiment_risk_fail_open=true,
+    oracle enabled (fresh + measured), fail_closed_guards=deny. A good poll, then 429 polls
+    for 10 days: once the last good snapshot leaves the bot's freshness window, fusion must
+    be degraded and the deny branch must fire. Failed on cf3d8db1 (held stale -> layer dropped)."""
+    from services.santiment.store import reset_for_tests
+
+    raw = _committed_config()
+    arch = raw["architecture"]
+    assert arch["santiment_risk_fail_open"] is True
+    assert arch["market_oracle_risk_enabled"] is True
+    assert raw["risk"]["fail_closed_guards"] == "deny"
+
+    cfg = dict(load_config(), bot_ingest_url="http://127.0.0.1:9/ingest", dry_run=False)
+    clock = _Clock(datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc).timestamp())
+    reset_for_tests()
+    try:
+        with _sim_env(clock):
+            sidecar_main.run_once(cfg, _client(FeatureFetchResult(features=_good_features(), meta={})))
+            bias = _assert_fail_closed_holds(raw, "t0")
+            assert bias["degraded"] is False
+            degraded_seen = []
+            # 429 polls hourly for 12 h, then daily for 10 days.
+            steps = [3600] * 12 + [86400] * 10
+            for i, dt in enumerate(steps):
+                clock.t += dt
+                sidecar_main.run_once(cfg, _client(_rl_result(rate_limit_monthly_exhausted=True)))
+                bias = _assert_fail_closed_holds(raw, f"step {i}")
+                degraded_seen.append(bias["degraded"])
+            assert degraded_seen[0] is False  # 1 h old: last good still held and fresh
+            assert all(degraded_seen[4:])  # >= 5 h: past 2 x ttl -> degraded + deny
+    finally:
+        reset_for_tests()
+
+
+def test_publish_ticks_keep_bot_degraded_during_long_backoff(state, clean_env):
+    """Between polls (monthly backoff of days) ticks publish without API calls so the
+    bot never sees a stale (dropped) Santiment layer."""
+    from services.santiment.store import reset_for_tests
+
+    raw = _committed_config()
+    cfg = dict(load_config(), bot_ingest_url="http://127.0.0.1:9/ingest", dry_run=False)
+    clock = _Clock(datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc).timestamp())
+    reset_for_tests()
+    try:
+        with _sim_env(clock):
+            sidecar_main.run_once(cfg, _client(FeatureFetchResult(features=_good_features(), meta={})))
+            clock.t += 600
+            rl_client = _client(_rl_result(rate_limit_monthly_exhausted=True))
+            sidecar_main.run_once(cfg, rl_client)
+            assert state["next_backoff_sec"] > 10 * 86400  # sleeps until 2027-01-01
+            next_poll_at = clock.t + state["next_backoff_sec"]
+            ticks = 0
+            while clock.t < next_poll_at - 1:
+                clock.t += sidecar_main.next_sleep_sec(cfg, next_poll_at, now=clock.t)
+                if clock.t >= next_poll_at:
+                    break
+                sidecar_main.publish_tick(cfg, clock.t)
+                ticks += 1
+                _assert_fail_closed_holds(raw, f"tick {ticks} t+{clock.t:.0f}")
+            assert rl_client.fetch_features.call_count == 1  # ticks never call the API
+            assert ticks >= 24 * 10
+            assert state["holding_last_good"] is False
+            assert state["last_snapshot"]["measured"] is False
+    finally:
+        reset_for_tests()
+
+
+def test_hold_window_configurable_and_capped(clean_env):
+    last_good = {"ttl_sec": 7200}
+    cfg = load_config()
+    assert cfg["hold_max_age_sec"] == 14400
+    assert sidecar_main.hold_window_sec(cfg, last_good) == 14400 - sidecar_main.HOLD_SAFETY_SEC
+    assert sidecar_main.hold_window_sec(dict(cfg, hold_max_age_sec=3600), last_good) == 3600
+    # Never beyond the bot freshness window, whatever is configured.
+    assert sidecar_main.hold_window_sec(dict(cfg, hold_max_age_sec=10**7), last_good) == 14400 - 300
+    clean_env.setenv("SANTIMENT_HOLD_MAX_AGE_SEC", "0")
+    cfg0 = load_config()
+    assert sidecar_main.hold_window_sec(cfg0, last_good) == 0
+
+
+def test_hold_disabled_publishes_unmeasured_immediately(state):
+    cfg = _cfg(hold_max_age_sec=0)
+    with patch.object(sidecar_main, "publish_snapshot", return_value=(True, "ok")) as pub:
+        sidecar_main.run_once(cfg, _client(FeatureFetchResult(features=_good_features(), meta={})))
+        snap = sidecar_main.run_once(cfg, _client(_rl_result()))
+    assert snap["measured"] is False
+    assert pub.call_count == 2  # forced push of the unmeasured snapshot
+    assert pub.call_args[0][0]["measured"] is False
