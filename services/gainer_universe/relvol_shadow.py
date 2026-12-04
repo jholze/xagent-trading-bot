@@ -88,8 +88,59 @@ def _env_bool(name: str) -> bool | None:
     return None
 
 
-def relvol_shadow_config(config: dict | None = None) -> dict[str, Any]:
+_RELVOL_MODES = ("off", "shadow", "trade")
+_MODE_RANK = {"off": 0, "shadow": 1, "trade": 2}
+
+
+def _tenant_mode_literal(value: Any) -> str | None:
+    """Per-tenant mode value (#842). Blank/null falls through (None).
+
+    Only ``off``, ``shadow`` and ``trade`` are modes. Any other present value is
+    ``shadow`` so a typo can never turn trading on.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("", "none", "null"):
+            return None
+        if text in _RELVOL_MODES:
+            return text
+    return "shadow"
+
+
+def resolve_relvol_tenant_mode(block: dict | None, tenant_id: str | None) -> str | None:
+    """``tenant_mode_override`` if set, else ``tenant_modes[tenant_id]``, else None (#842)."""
+    if not isinstance(block, dict):
+        return None
+    if "tenant_mode_override" in block:
+        chosen = _tenant_mode_literal(block.get("tenant_mode_override"))
+        if chosen is not None:
+            return chosen
+    modes = block.get("tenant_modes")
+    tid = str(tenant_id or "").strip().lower()
+    if isinstance(modes, dict) and tid and tid in modes:
+        return _tenant_mode_literal(modes.get(tid))
+    return None
+
+
+def _active_tenant_id() -> str | None:
+    try:
+        from core.tenant_context import resolve_tenant_id
+
+        return resolve_tenant_id()
+    except Exception:
+        return None
+
+
+def relvol_shadow_config(
+    config: dict | None = None, *, tenant_id: str | None = None
+) -> dict[str, Any]:
     """Merge ``gainer_relvol_shadow`` over defaults.
+
+    Per-tenant mode (#842): ``tenant_mode_override`` (tenant body) wins, else
+    ``tenant_modes[<tenant_id>]`` (committed), else ``mode``. ``tenant_id``
+    defaults to the active tenant context.
 
     When ``config`` is None (HTTP consume path), load tenant-aware bot config so
     staging ``mode=trade`` / enabled flags are not silently replaced by defaults
@@ -111,15 +162,25 @@ def relvol_shadow_config(config: dict | None = None) -> dict[str, Any]:
     mode = str(out.get("mode") or "shadow").strip().lower()
     if mode not in ("shadow", "trade", "off"):
         mode = "shadow"
+    tenant_mode = resolve_relvol_tenant_mode(
+        raw, tenant_id if tenant_id is not None else _active_tenant_id()
+    )
+    if tenant_mode is not None:
+        mode = tenant_mode
     out["mode"] = mode
+    out["mode_source"] = "tenant" if tenant_mode is not None else "mode"
 
     # Ops kill switches — last word after file/tenant config
     env_en = _env_bool("GAINER_RELVOL_ENABLED")
     if env_en is not None:
         out["enabled"] = env_en
     env_mode = (os.environ.get("GAINER_RELVOL_MODE") or "").strip().lower()
-    if env_mode in ("shadow", "trade", "off"):
-        out["mode"] = env_mode
+    if env_mode in _RELVOL_MODES:
+        if tenant_mode is None:
+            out["mode"] = env_mode
+        elif _MODE_RANK[env_mode] < _MODE_RANK[out["mode"]]:
+            # A per-tenant mode is only tightened by env, never loosened (#842).
+            out["mode"] = env_mode
 
     out["poll_sec"] = max(300.0, float(out.get("poll_sec") or 3600))
     out["max_symbols"] = max(20, int(out.get("max_symbols") or 150))
@@ -336,7 +397,14 @@ def try_execute_relvol_buy(
     with tenant_context(tenant_id):
         raw = config if isinstance(config, dict) else get_config(tenant_id=tenant_id)
         # per-tenant overlay if present
-        tcfg = relvol_shadow_config(raw if isinstance(raw, dict) else config)
+        tcfg = relvol_shadow_config(raw if isinstance(raw, dict) else config, tenant_id=tenant_id)
+        if tcfg.get("mode") != "trade":
+            return {
+                "ok": False,
+                "executed": False,
+                "message": "not_trade_mode",
+                "tenant_id": tenant_id,
+            }
 
         max_open = int(tcfg.get("max_open") or 4)
         max_day = int(tcfg.get("max_buys_per_day") or 8)

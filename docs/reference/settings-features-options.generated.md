@@ -46,7 +46,7 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | `exit_rotation` | `<dict len=3>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_sensor` | `<dict len=8>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `gainer_entry` | `<dict len=10>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
-| `gainer_relvol_shadow` | `<dict len=28>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
+| `gainer_relvol_shadow` | `<dict len=30>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `gainer_signal` | `<dict len=8>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `gainer_universe` | `<dict len=33>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `grid` | `<dict len=18>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
