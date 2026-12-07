@@ -4,7 +4,9 @@
     "strategies/",
     "execution/",
     "services/gainer_signal/",
-    "services/dca_sniper/"
+    "services/dca_sniper/",
+    "services/universe/",
+    "services/gainer_universe/"
   ],
   "patterns": [
     "aria_bot.py",
