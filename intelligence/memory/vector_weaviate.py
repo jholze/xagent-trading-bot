@@ -17,6 +17,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from intelligence.memory.embeddings import _DIM as VECTOR_DIM
+from intelligence.memory.embeddings import _MINILM_DIM as VECTOR_DIM_RAG
 from intelligence.memory.embeddings import embed_text
 from logger import log
 
@@ -27,10 +29,6 @@ CLASS_TRADE = "MemoryTrade"
 CLASS_LESSON = "MemoryLesson"
 # Epic #72 C5: RAG chunks use MiniLM/hash-384 BYO vectors (parallel to 64d legacy)
 CLASS_RAG = "MemoryRagChunk"
-
-# Must match embeddings._DIM — fixed BYO vector size for legacy classes
-VECTOR_DIM = 64
-VECTOR_DIM_RAG = 384
 
 
 def weaviate_url() -> str:
