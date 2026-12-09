@@ -72,6 +72,7 @@ def test_NR1_fresh_thread_sees_open_zec_and_not_an_empty_symbol(monkeypatch):
 
     P.reset_all_position_stores_for_tests()
     P.positions[_ZEC_KEY] = _lot(1.5945, 1534.20)
+    monkeypatch.setattr(sensor, "_shared_watchlist_mode", lambda cfg=None: "off")
     monkeypatch.setattr("core.tenant_context.multi_tenant_enabled", lambda: False)
     seen: dict = {}
     sensor._stop_event.clear()

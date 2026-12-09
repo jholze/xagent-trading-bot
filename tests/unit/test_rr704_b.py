@@ -303,9 +303,14 @@ def test_B2_exception_after_fill_calls_process_once(monkeypatch):
 
 
 def test_M_i_entry_sensor_binds_only_default_and_keeps_unflushed_exit_marker(monkeypatch):
-    """Polling a satellite, or reloading default, drops time_profit_exit_done (M-i)."""
+    """Polling a satellite, or reloading default, drops time_profit_exit_done (M-i).
+
+    Pins shared_watchlist mode off. That path still binds only the default tenant.
+    """
     import core.tenant_routing as routing
     import services.entry_sensor_loop as sensor
+
+    monkeypatch.setattr(sensor, "_shared_watchlist_mode", lambda cfg=None: "off")
 
     P.reset_all_position_stores_for_tests()
     lot = _lot(1.5945, 1534.20)

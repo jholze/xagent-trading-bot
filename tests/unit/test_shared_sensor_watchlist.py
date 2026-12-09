@@ -1,0 +1,419 @@
+"""KLTB-18: one tenant-free 15m watch list. See docs/concepts/shared-sensor-watchlist.md."""
+
+from __future__ import annotations
+
+import threading
+from contextlib import contextmanager
+from unittest.mock import MagicMock
+
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from core.tenant_context import DEFAULT_TENANT, current_tenant_context
+from services.eval_queue_runtime import enqueue_eval_for_watchers
+from services.shared_sensor_watchlist import (
+    rank_shared_candidates,
+    seed_ranked_rows,
+    shared_watchlist_mode,
+)
+from strategies import watch_15m_state
+
+_SPIKE = {"volume_spike_ratio": 5.0, "body_atr_ratio": 0.8, "price_momentum": True}
+
+
+def _sensor_cfg(mode: str, *, max_coins: int = 3) -> dict:
+    return {
+        "enabled": True,
+        "mode": "active",
+        "max_watched_coins": max_coins,
+        "watch_ttl_hours": 24,
+        "vol_spike_mult": 3.0,
+        "fakeout_min_body_atr_ratio": 0.3,
+        "min_poll_gap_sec_per_coin": 0,
+        "gate_only": True,
+        "poll_interval_sec": 20,
+        "shared_watchlist": {
+            "mode": mode,
+            "seed_sources": ["relative_strength", "quote_volume_24h"],
+            "rank_by": "relative_strength",
+            "entry_timeframe": "4h",
+        },
+    }
+
+
+def _isolate_watch(monkeypatch, tmp_path):
+    monkeypatch.setattr(watch_15m_state, "_state_path", lambda: str(tmp_path / "watch.json"))
+    watch_15m_state.reset_cache_for_tests()
+    watch_15m_state.clear_all_watches_for_tests()
+
+
+def _rows() -> list[dict]:
+    return [
+        {"symbol": "AAA/USDT", "quote_volume_24h": 1_000_000, "relative_strength": 1},
+        {"symbol": "BBB/USDT", "quote_volume_24h": 2_000_000, "relative_strength": 40},
+        {"symbol": "CCC/USDT", "quote_volume_24h": 9_000_000, "relative_strength": 12},
+    ]
+
+
+def test_unknown_mode_is_off():
+    assert shared_watchlist_mode({"shared_watchlist": {"mode": "sometimes"}}) == "off"
+    assert shared_watchlist_mode({}) == "off"
+
+
+def test_committed_config_ships_shadow():
+    """Rev 0 rollout is shadow. on is a later config flip after the fee walk-forward."""
+    import json
+    from pathlib import Path
+
+    raw = json.loads((Path(__file__).resolve().parents[2] / "config.json").read_text())
+    assert raw["entry_sensor_15m"]["shared_watchlist"]["mode"] == "shadow"
+
+
+def test_builder_does_not_touch_books_or_tenant_context(monkeypatch, tmp_path):
+    _isolate_watch(monkeypatch, tmp_path)
+    calls: list[str] = []
+
+    def _boom(name):
+        def _inner(*_a, **_k):
+            calls.append(name)
+            raise AssertionError(name)
+
+        return _inner
+
+    monkeypatch.setattr("strategies.positions.list_active_positions", _boom("positions"))
+    monkeypatch.setattr("strategies.positions.get_position", _boom("get_position"))
+    monkeypatch.setattr("core.tenant_routing.tenant_cycle_context", _boom("tenant"))
+    added = seed_ranked_rows(_sensor_cfg("on", max_coins=2), _rows(), raw_config={})
+    assert added == 2
+    assert calls == []
+    assert current_tenant_context() is None
+    assert {row["symbol"] for row in watch_15m_state.list_watched()} == {"BBB/USDT", "CCC/USDT"}
+
+
+def test_volume_floor_and_empty_sources_add_nothing():
+    ranked = rank_shared_candidates(
+        _rows(),
+        rank_by="relative_strength",
+        seed_sources=["relative_strength"],
+        max_coins=5,
+        min_quote_volume=5_000_000,
+    )
+    assert [row["symbol"] for row in ranked] == ["CCC/USDT"]
+    assert rank_shared_candidates(
+        _rows(),
+        rank_by="relative_strength",
+        seed_sources=[],
+        max_coins=5,
+        min_quote_volume=None,
+    ) == []
+
+
+def test_one_tenant_position_does_not_clear_shared_watch(monkeypatch, tmp_path):
+    from services.eval_queue_runtime import _process_entry_15m_job
+
+    _isolate_watch(monkeypatch, tmp_path)
+    watch_15m_state.set_watch("BBB/USDT", "4h", reason="shared_watchlist", ttl_hours=24)
+    monkeypatch.setattr(
+        "data_manager.get_config",
+        lambda tenant_id=None: {"entry_sensor_15m": _sensor_cfg("on")},
+    )
+    monkeypatch.setattr(
+        "services.eval_queue_runtime._has_open_position",
+        lambda *_a, **_k: True,
+    )
+    monkeypatch.setattr(
+        "services.eval_queue_runtime.get_bot_config",
+        lambda: MagicMock(entry_sensor_15m_config=_sensor_cfg("off")),
+    )
+    job = MagicMock(symbol="BBB/USDT", timeframe="4h", tenant_id="henry")
+    out = _process_entry_15m_job(MagicMock(), job, 1.0, {"symbol": "BBB/USDT", "timeframe": "4h"})
+    assert out["action"] == "HOLD"
+    assert watch_15m_state.is_watched("BBB/USDT")
+
+
+def test_mode_off_open_position_still_clears_watch(monkeypatch, tmp_path):
+    from services.eval_queue_runtime import _process_entry_15m_job
+
+    _isolate_watch(monkeypatch, tmp_path)
+    watch_15m_state.set_watch("BBB/USDT", "4h", reason="watchlist", ttl_hours=24)
+    monkeypatch.setattr(
+        "data_manager.get_config",
+        lambda tenant_id=None: {"entry_sensor_15m": _sensor_cfg("off")},
+    )
+    monkeypatch.setattr(
+        "services.eval_queue_runtime._has_open_position",
+        lambda *_a, **_k: True,
+    )
+    job = MagicMock(symbol="BBB/USDT", timeframe="4h", tenant_id=DEFAULT_TENANT)
+    _process_entry_15m_job(MagicMock(), job, 1.0, {"symbol": "BBB/USDT", "timeframe": "4h"})
+    assert not watch_15m_state.is_watched("BBB/USDT")
+
+
+def test_fanout_reaches_every_tenant_without_binding_books(monkeypatch):
+    bound: list[str] = []
+    queued: list[str] = []
+
+    @contextmanager
+    def _ctx(tid, **_k):
+        bound.append(str(tid))
+        yield
+
+    monkeypatch.setattr("core.tenant_routing.tenant_cycle_context", _ctx)
+    monkeypatch.setattr(
+        "core.tenant_routing.iter_price_cycle_tenants",
+        lambda **_k: [DEFAULT_TENANT, "henry"],
+    )
+    monkeypatch.setattr("core.tenant_context.multi_tenant_enabled", lambda: True)
+
+    def _enqueue(*_a, tenant_id, **_k):
+        queued.append(tenant_id)
+        return True
+
+    monkeypatch.setattr("services.eval_queue_runtime.enqueue_eval", _enqueue)
+    monkeypatch.setattr(
+        "strategies.entry_sensor_15m.set_pending_sensor_metrics",
+        lambda *_a, **_k: None,
+    )
+    accepted = enqueue_eval_for_watchers(
+        "BBB/USDT",
+        "4h",
+        reason="entry_15m_vol_spike",
+        priority=1,
+        metrics=_SPIKE,
+        bind_books=False,
+    )
+    assert accepted == 2
+    assert queued == [DEFAULT_TENANT, "henry"]
+    assert bound == []
+
+    queued.clear()
+    enqueue_eval_for_watchers(
+        "CCC/USDT",
+        "4h",
+        reason="entry_15m_vol_spike",
+        priority=1,
+        bind_books=True,
+        tenants=[DEFAULT_TENANT, "henry"],
+    )
+    assert bound == [DEFAULT_TENANT, "henry"]
+    assert queued == [DEFAULT_TENANT, "henry"]
+
+
+def _bot(cfg):
+    bot = MagicMock()
+    bot.exchange = "gate"
+    bot.raw = {"entry_sensor_15m": cfg, "gainer_universe": {}}
+    bot.entry_sensor_15m_config = cfg
+    bot.refresh.return_value = None
+    return bot
+
+
+def _arm_shared_poll(monkeypatch, cfg, *, buys: list, enqueued: list):
+    from services import entry_sensor_loop
+
+    entry_sensor_loop.reset_poll_state_for_tests()
+    monkeypatch.setattr(entry_sensor_loop, "get_bot_config", lambda: _bot(cfg))
+    monkeypatch.setattr(entry_sensor_loop, "get_gate_prices_batch", lambda symbols: {s: 1.0 for s in symbols})
+    monkeypatch.setattr(entry_sensor_loop, "_shadow_exit_prices", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        "services.market_policy_fusion.get_global_market_bias",
+        lambda: {"active": False},
+    )
+    monkeypatch.setattr(
+        "services.shared_sensor_watchlist.seed_shared_from_config",
+        lambda *_a, **_k: 0,
+    )
+
+    def _position(*_a, **_k):
+        raise AssertionError("book read")
+
+    monkeypatch.setattr(entry_sensor_loop, "get_position", _position)
+    monkeypatch.setattr("bus.eval_queue.eval_queue_enabled", lambda *_a, **_k: True)
+
+    def _enqueue(*_a, **kwargs):
+        enqueued.append(kwargs)
+        return 1
+
+    monkeypatch.setattr("services.eval_queue_runtime.enqueue_entry_15m_eval", _enqueue)
+
+    class _Market:
+        def fetch_ohlcv(self, *_a, **_k):
+            return object()
+
+        def compute_15m_sensor_metrics(self, *_a, **_k):
+            return dict(_SPIKE)
+
+    orch = MagicMock()
+    orch.market = _Market()
+    orch.process_entry_sensor.side_effect = lambda *_a, **_k: buys.append("buy")
+    return entry_sensor_loop, orch
+
+
+def test_shared_poll_does_not_buy(monkeypatch, tmp_path):
+    _isolate_watch(monkeypatch, tmp_path)
+    watch_15m_state.set_watch("BBB/USDT", "4h", reason="shared_watchlist", ttl_hours=24)
+    buys: list[str] = []
+    enqueued: list[dict] = []
+    cfg = _sensor_cfg("on")
+    loop, orch = _arm_shared_poll(monkeypatch, cfg, buys=buys, enqueued=enqueued)
+    loop._poll_shared(orch, cfg)
+    assert buys == []
+    assert len(enqueued) == 1
+    assert enqueued[0]["bind_books"] is False
+    assert enqueued[0].get("tenants") is None
+    assert watch_15m_state.is_watched("BBB/USDT")
+
+
+def test_shadow_enqueues_default_only(monkeypatch, tmp_path):
+    _isolate_watch(monkeypatch, tmp_path)
+    watch_15m_state.set_watch("BBB/USDT", "4h", reason="shared_watchlist", ttl_hours=24)
+    enqueued: list[dict] = []
+    cfg = _sensor_cfg("shadow")
+    loop, orch = _arm_shared_poll(monkeypatch, cfg, buys=[], enqueued=enqueued)
+    monkeypatch.setattr(loop, "_cycle_tenant_ids", lambda: [DEFAULT_TENANT, "henry"])
+    loop._poll_shared(orch, cfg)
+    assert enqueued[0]["bind_books"] is False
+    assert enqueued[0]["tenants"] == [DEFAULT_TENANT]
+
+
+def test_mode_off_polls_only_default(monkeypatch):
+    from services import entry_sensor_loop
+
+    seen: list[str] = []
+    entry_sensor_loop.reset_poll_state_for_tests()
+    monkeypatch.setattr(entry_sensor_loop, "_shared_watchlist_mode", lambda cfg=None: "off")
+
+    @contextmanager
+    def _ctx(tid, **_k):
+        seen.append(str(tid))
+        yield
+
+    monkeypatch.setattr("core.tenant_routing.tenant_cycle_context", _ctx)
+    monkeypatch.setattr(entry_sensor_loop, "_poll_once", lambda _orch: None)
+    monkeypatch.setattr(entry_sensor_loop, "_entry_sensor_tenants", lambda: [DEFAULT_TENANT])
+
+    def _wait(_sec=0):
+        entry_sensor_loop._stop_event.set()
+
+    monkeypatch.setattr(entry_sensor_loop._stop_event, "wait", _wait)
+    entry_sensor_loop._loop_main(None)
+    assert seen == [DEFAULT_TENANT]
+
+
+def test_shared_loop_does_not_reload_books(monkeypatch):
+    from services import entry_sensor_loop
+
+    marker = {"time_profit_exit_done": True}
+    entry_sensor_loop.reset_poll_state_for_tests()
+    monkeypatch.setattr(entry_sensor_loop, "_shared_watchlist_mode", lambda cfg=None: "on")
+
+    def _ctx(*_a, **_k):
+        marker["time_profit_exit_done"] = False
+        raise AssertionError("tenant context on the shared loop")
+
+    monkeypatch.setattr("core.tenant_routing.tenant_cycle_context", _ctx)
+
+    def _poll(_orch, _cfg):
+        assert current_tenant_context() is None
+
+    monkeypatch.setattr(entry_sensor_loop, "_poll_shared", _poll)
+
+    def _wait(_sec=0):
+        entry_sensor_loop._stop_event.set()
+
+    monkeypatch.setattr(entry_sensor_loop._stop_event, "wait", _wait)
+    entry_sensor_loop._loop_main(None)
+    assert marker["time_profit_exit_done"] is True
+
+
+def test_shared_loop_on_a_fresh_thread_does_not_bind(monkeypatch):
+    """Same hazard as M-i, for shared mode: the daemon thread must not reload."""
+    from services import entry_sensor_loop
+
+    entry_sensor_loop.reset_poll_state_for_tests()
+    monkeypatch.setattr(entry_sensor_loop, "_shared_watchlist_mode", lambda cfg=None: "shadow")
+    entered: list[str] = []
+
+    def _ctx(*_a, **_k):
+        entered.append("ctx")
+        raise AssertionError("bind")
+
+    monkeypatch.setattr("core.tenant_routing.tenant_cycle_context", _ctx)
+    monkeypatch.setattr(entry_sensor_loop, "_poll_shared", lambda *_a, **_k: None)
+
+    def _wait(_sec=0):
+        entry_sensor_loop._stop_event.set()
+
+    monkeypatch.setattr(entry_sensor_loop._stop_event, "wait", _wait)
+    box: dict = {}
+
+    def _run():
+        try:
+            entry_sensor_loop._loop_main(None)
+            box["ok"] = True
+        except BaseException as exc:  # noqa: BLE001
+            box["exc"] = exc
+
+    thread = threading.Thread(target=_run)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert box.get("ok") is True, box
+    assert entered == []
+
+
+_SET = settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+
+
+@_SET
+@given(
+    max_coins=st.integers(min_value=0, max_value=8),
+    n=st.integers(min_value=0, max_value=25),
+    rank_by=st.sampled_from(["relative_strength", "quote_volume_24h", "blended"]),
+    data=st.data(),
+)
+def test_rank_never_exceeds_config_max(max_coins, n, rank_by, data):
+    rows = [
+        {
+            "symbol": f"C{index}/USDT",
+            "quote_volume_24h": data.draw(
+                st.floats(min_value=0, max_value=1e9, allow_nan=False, allow_infinity=False)
+            ),
+            "relative_strength": data.draw(
+                st.floats(min_value=-90, max_value=400, allow_nan=False, allow_infinity=False)
+            ),
+        }
+        for index in range(n)
+    ]
+    ranked = rank_shared_candidates(
+        rows,
+        rank_by=rank_by,
+        seed_sources=["relative_strength", "quote_volume_24h"],
+        max_coins=max_coins,
+        min_quote_volume=None,
+    )
+    if max_coins <= 0:
+        assert ranked == []
+    else:
+        assert len(ranked) <= max_coins
+    assert len({row["symbol"] for row in ranked}) == len(ranked)
+
+
+@_SET
+@given(mode=st.sampled_from(["shadow", "on"]))
+def test_shared_poll_leaks_no_tenant_context(mode, monkeypatch, tmp_path):
+    _isolate_watch(monkeypatch, tmp_path)
+    watch_15m_state.set_watch("BBB/USDT", "4h", reason="shared_watchlist", ttl_hours=24)
+    cfg = _sensor_cfg(mode)
+    loop, orch = _arm_shared_poll(monkeypatch, cfg, buys=[], enqueued=[])
+    contexts: list[str] = []
+
+    def _ctx(*_a, **_k):
+        contexts.append("ctx")
+        raise AssertionError("tenant context")
+
+    monkeypatch.setattr("core.tenant_routing.tenant_cycle_context", _ctx)
+    assert current_tenant_context() is None
+    loop._poll_shared(orch, cfg)
+    assert current_tenant_context() is None
+    assert contexts == []
