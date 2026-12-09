@@ -23,7 +23,11 @@ _loop_thread: threading.Thread | None = None
 _stop_event = threading.Event()
 _last_poll_at: dict[str, float] = {}
 _last_watch_seed_at: float = 0.0
+_last_shadow_seed_at: float = 0.0
+_last_shadow_poll_at: dict[str, float] = {}
+_shadow_ranked: list[dict] = []
 _WATCH_SEED_INTERVAL_SEC = 600.0
+_OBS_SHARED_WATCH_SHADOW = "obs_shared_watch_shadow"
 
 
 def _sensor_coins():
@@ -77,19 +81,51 @@ def _sort_watched_for_poll(watched: list[dict]) -> list[dict]:
 
 def reset_poll_state_for_tests() -> None:
     """Drop poll timestamps and stop a leftover loop thread (pytest workers)."""
-    global _last_watch_seed_at, _loop_thread
+    global _last_watch_seed_at, _last_shadow_seed_at, _loop_thread, _shadow_ranked
     _stop_event.set()
     thread = _loop_thread
     if thread is not None and thread.is_alive() and thread is not threading.current_thread():
         thread.join(timeout=2.0)
     _loop_thread = None
     _last_poll_at.clear()
+    _last_shadow_poll_at.clear()
+    _shadow_ranked = []
     _last_watch_seed_at = 0.0
+    _last_shadow_seed_at = 0.0
     _stop_event.clear()
+
+
+def _shared_watchlist_mode(cfg: dict | None = None) -> str:
+    from services.shared_sensor_watchlist import shared_watchlist_mode
+
+    if cfg is None:
+        cfg = get_bot_config().entry_sensor_15m_config
+    return shared_watchlist_mode(cfg)
+
+
+def _maybe_seed_shared(cfg: dict, *, force: bool = False) -> int:
+    """Rank the shared pool into free watch slots. No book, no tenant context."""
+    global _last_watch_seed_at
+    from core.tenant_context import current_tenant_context
+
+    if current_tenant_context() is not None:
+        log("15m shared seed refused: tenant context is set", "ERROR")
+        return 0
+    now = time.monotonic()
+    if not force and now - _last_watch_seed_at < _WATCH_SEED_INTERVAL_SEC:
+        return 0
+    from services.shared_sensor_watchlist import seed_shared_from_config
+
+    added = seed_shared_from_config(cfg, raw_config=get_bot_config().raw)
+    _last_watch_seed_at = now
+    return added
 
 
 def _maybe_seed_watches(cfg: dict, *, force: bool = False) -> int:
     global _last_watch_seed_at
+    # Shadow keeps today's seed. Only ``on`` writes the shared list into the watch.
+    if _shared_watchlist_mode(cfg) == "on":
+        return _maybe_seed_shared(cfg, force=force)
     if "watchlist" not in (cfg.get("setup_modes") or []):
         return 0
     now = time.monotonic()
@@ -172,16 +208,27 @@ def _has_open_position(symbol: str, coin: dict) -> bool:
 
 
 def _entry_sensor_tenants() -> list[str]:
-    """Only the default tenant, matching the pre-multi-tenant sensor.
+    """Default tenant only. Used when ``shared_watchlist.mode`` is off or shadow.
 
-    Polling satellites deletes the default tenant's global watch and can open
-    sensor BUYs on satellite books. Reloading a book on this loop can also drop
-    an unflushed ``time_profit_exit_done`` marker and exit the same lot twice.
-    A multi-tenant sensor is a separate follow-up, not this loop.
+    Polling satellites used to delete the default tenant's global watch, open
+    sensor BUYs on satellite books, and reload a book on this thread (which
+    can drop an unflushed ``time_profit_exit_done`` marker). Mode ``on`` does
+    not call this function. It detects each spike once, outside any tenant
+    context, and lets the eval worker decide per tenant. Shadow runs this
+    path unchanged and only logs the shared list beside it.
     """
     from core.tenant_context import DEFAULT_TENANT
 
     return [DEFAULT_TENANT]
+
+
+def _cycle_tenant_ids() -> list[str]:
+    from core.tenant_context import DEFAULT_TENANT, multi_tenant_enabled
+    from core.tenant_routing import iter_price_cycle_tenants
+
+    if not multi_tenant_enabled():
+        return [DEFAULT_TENANT]
+    return list(iter_price_cycle_tenants())
 
 
 def _active_trigger(orchestrator, symbol: str, coin: dict, price: float, metrics: dict) -> None:
@@ -394,22 +441,308 @@ def _shadow_exit_prices(prices: dict, watched: list, cfg: dict, price_source: st
         log(f"shadow_log_error exit: {exc}", "WARNING")
 
 
-def _loop_main(orchestrator) -> None:
-    """Poll the default book. The daemon thread inherits no contextvar."""
+def _coin_from_watch_entry(entry: dict, cfg: dict) -> dict | None:
+    from services.shared_sensor_watchlist import entry_timeframe
+
+    symbol = str(entry.get("symbol") or "")
+    if not symbol:
+        return None
+    timeframe = str(entry.get("timeframe") or entry_timeframe(cfg) or "")
+    if not timeframe:
+        return None
+    return {"symbol": symbol, "timeframe": timeframe, "active": True}
+
+
+def _enqueue_shared_spike(
+    symbol: str,
+    coin: dict,
+    metrics: dict,
+    *,
+    shared_mode: str,
+) -> None:
+    """Hand a spike to the eval queue. Never buys on this thread.
+
+    Only ``on`` enqueues. Shadow logs through ``_observe_shared_shadow``.
+    """
+    from bus.eval_queue import eval_queue_enabled
+    from services.eval_queue_runtime import enqueue_entry_15m_eval
+
+    if shared_mode != "on":
+        return
+    if not eval_queue_enabled():
+        log(
+            f"15m shared spike {symbol}: eval queue disabled, no loop buy",
+            "WARNING",
+        )
+        return
+    timeframe = str(coin.get("timeframe") or "")
+    accepted = enqueue_entry_15m_eval(
+        symbol, timeframe, metrics=metrics, bind_books=False,
+    )
+    log(
+        f"15m shared spike {symbol}: fan-out accepted={accepted}",
+        "INFO",
+    )
+
+
+def _shadow_rank(cfg: dict, *, force: bool = False) -> list[dict]:
+    """Rank the shared pool in memory. Does not write ``watch_15m_state``."""
+    global _last_shadow_seed_at, _shadow_ranked
+    from services.shared_sensor_watchlist import (
+        load_rank_rows,
+        rank_shared_candidates,
+        resolve_min_quote_volume,
+        shared_watchlist_section,
+    )
+
+    now = time.monotonic()
+    if not force and _shadow_ranked and now - _last_shadow_seed_at < _WATCH_SEED_INTERVAL_SEC:
+        return list(_shadow_ranked)
+    raw = get_bot_config().raw
+    rows = load_rank_rows(cfg, raw if isinstance(raw, dict) else None)
+    if not rows and _shadow_ranked:
+        return list(_shadow_ranked)
+    section = shared_watchlist_section(cfg)
+    try:
+        max_coins = int(cfg.get("max_watched_coins") or 0)
+    except (TypeError, ValueError):
+        max_coins = 0
+    ranked = rank_shared_candidates(
+        rows,
+        rank_by=str(section.get("rank_by") or ""),
+        seed_sources=list(section.get("seed_sources") or []),
+        max_coins=max_coins,
+        min_quote_volume=resolve_min_quote_volume(cfg, raw if isinstance(raw, dict) else None),
+    )
+    _shadow_ranked = list(ranked)
+    _last_shadow_seed_at = now
+    symbols = [str(row.get("symbol") or "") for row in ranked if row.get("symbol")]
+    log(f"15m shared shadow would_watch symbols={symbols}", "INFO")
+    return list(_shadow_ranked)
+
+
+def _shadow_gap_open(symbol: str, cfg: dict, now: float) -> bool:
+    gap = _min_poll_gap_sec(cfg)
+    last = _last_shadow_poll_at.get(symbol, 0.0)
+    if gap > 0 and now - last < gap:
+        return False
+    _last_shadow_poll_at[symbol] = now
+    return True
+
+
+def _note_shared_shadow(symbol: str, tenants: list[str], metrics: dict) -> None:
+    """One INFO line and one obs row. Never enqueues and never raises."""
+    line = (
+        f"15m shared shadow {symbol}: would_watch / would_fan_out tenants={tenants}"
+    )
+    try:
+        log(line, "INFO")
+    except Exception:
+        pass
+    try:
+        from services.observe_streams import mirror_record
+
+        spike = metrics.get("volume_spike_ratio")
+        mirror_record(
+            _OBS_SHARED_WATCH_SHADOW,
+            {
+                "kind": "shared_watch_shadow",
+                "symbol": symbol,
+                "would_watch": True,
+                "would_fan_out": True,
+                "tenants": list(tenants),
+                "spike": None if spike is None else float(spike),
+            },
+        )
+    except Exception:
+        pass
+
+
+def _observe_shared_shadow(orchestrator, cfg: dict) -> None:
+    """Spike-detect the shared list beside the legacy poll.
+
+    Separate from ``watch_15m_state``. No enqueue. No book read.
+    """
+    from core.tenant_context import current_tenant_context
+    from data.cmc_market_cap import passes_market_cap_filter, peek_cached_market_cap_usd
+    if current_tenant_context() is not None:
+        log("15m shared shadow refused: tenant context is set", "ERROR")
+        return
+    if not cfg.get("enabled", True):
+        return
+    ranked = _shadow_rank(cfg)
+    if not ranked:
+        return
+    symbols = [str(row.get("symbol") or "") for row in ranked if row.get("symbol")]
+    gate_only = cfg.get("gate_only", cfg.get("exchange_only", True))
+    prices: dict = {}
+    if symbols:
+        prices = get_gate_prices_batch(symbols) if gate_only else get_prices_batch(symbols)
+    try:
+        tenants = _cycle_tenant_ids()
+    except Exception:
+        tenants = []
+    market_svc = orchestrator.market
+    vol_avg_period = int(cfg.get("vol_avg_period", 20))
+    ema_period = int(cfg.get("ema_period", 9))
+    ohlcv_limit = vol_avg_period + 30
+    poll_now = time.monotonic()
+    for symbol in symbols:
+        if not _shadow_gap_open(symbol, cfg, poll_now):
+            continue
+        price = float(prices.get(symbol) or 0)
+        if price <= 0:
+            continue
+        df = market_svc.fetch_ohlcv(symbol, "15m", ohlcv_limit)
+        metrics = market_svc.compute_15m_sensor_metrics(
+            df,
+            ema_period=ema_period,
+            vol_avg_period=vol_avg_period,
+        )
+        if not passes_vol_spike_prefilter(metrics, cfg):
+            continue
+        mcap = peek_cached_market_cap_usd(symbol)
+        mcap_ok, mcap_reason = passes_market_cap_filter(mcap, cfg)
+        if not mcap_ok:
+            log(f"15m shared shadow skip {symbol}: {mcap_reason}", "INFO")
+            continue
+        _note_shared_shadow(symbol, tenants, metrics)
+
+
+def _poll_shared(orchestrator, cfg: dict) -> None:
+    """Detect each spike once. No tenant context and no position book.
+
+    Live path for mode ``on`` only. Shadow uses ``_observe_shared_shadow``.
+    """
+    from core.tenant_context import current_tenant_context
+    from data.cmc_market_cap import passes_market_cap_filter, peek_cached_market_cap_usd
+
+    if _shared_watchlist_mode(cfg) != "on":
+        return
+    if current_tenant_context() is not None:
+        log("15m shared watchlist refused: tenant context is set", "ERROR")
+        return
+    if not cfg.get("enabled", True):
+        return
+
+    shared_mode = _shared_watchlist_mode(cfg)
+    watch_15m_state.prune_ttl()
+    watched = watch_15m_state.list_watched()
+    if not watched:
+        _maybe_seed_shared(cfg, force=True)
+        watched = watch_15m_state.list_watched()
+    else:
+        _maybe_seed_shared(cfg)
+    if not watched:
+        return
+
+    watched = _sort_watched_for_poll(watched)
+    symbols = [w["symbol"] for w in watched if w.get("symbol")]
+    gate_only = cfg.get("gate_only", cfg.get("exchange_only", True))
+    ex = get_bot_config().exchange
+    prices: dict = {}
+    if symbols:
+        prices = get_gate_prices_batch(symbols) if gate_only else get_prices_batch(symbols)
+    try:
+        market_svc = orchestrator.market
+        vol_avg_period = int(cfg.get("vol_avg_period", 20))
+        ema_period = int(cfg.get("ema_period", 9))
+        ohlcv_limit = vol_avg_period + 30
+        poll_now = time.monotonic()
+        sensor_mode = str(cfg.get("mode", "shadow")).strip().lower()
+
+        for entry in watched:
+            symbol = entry.get("symbol")
+            if not symbol or not _should_poll_symbol(symbol, cfg, poll_now):
+                continue
+            coin = _coin_from_watch_entry(entry, cfg)
+            if not coin:
+                continue
+            price = float(prices.get(symbol) or 0)
+            if price <= 0:
+                if gate_only:
+                    log(f"15m sensor skip {symbol}: not on {ex}", "INFO")
+                continue
+            df = market_svc.fetch_ohlcv(symbol, "15m", ohlcv_limit)
+            metrics = market_svc.compute_15m_sensor_metrics(
+                df,
+                ema_period=ema_period,
+                vol_avg_period=vol_avg_period,
+            )
+            if not passes_vol_spike_prefilter(metrics, cfg):
+                continue
+            mcap = peek_cached_market_cap_usd(symbol)
+            mcap_ok, mcap_reason = passes_market_cap_filter(mcap, cfg)
+            if not mcap_ok:
+                log(f"15m sensor skip {symbol}: {mcap_reason}", "INFO")
+                continue
+
+            effective_mode = sensor_mode
+            try:
+                from services.market_policy_fusion import get_global_market_bias
+
+                bias = get_global_market_bias()
+                if bias.get("apply_sensor_policy") and bias.get("active"):
+                    pol = str(bias.get("sensor_policy") or "active").lower()
+                    if pol == "block":
+                        log(
+                            f"15m sensor skip {symbol}: market {bias.get('regime')} "
+                            f"[{bias.get('source')}] sensor_policy=block",
+                            "INFO",
+                        )
+                        continue
+                    if pol == "shadow":
+                        effective_mode = "shadow"
+            except Exception:
+                pass
+
+            if effective_mode != "active":
+                log(f"15m shared observe {symbol}: sensor mode={effective_mode}", "INFO")
+                continue
+            _enqueue_shared_spike(symbol, coin, metrics, shared_mode=shared_mode)
+    finally:
+        _shadow_exit_prices(prices, watched, cfg, "gate_spot_last" if gate_only else "fallback")
+
+
+def _run_legacy_poll(orchestrator) -> None:
+    """Today's default-tenant poll. Off and shadow both use this."""
     from core.tenant_routing import tenant_cycle_context
 
+    for tenant_id in _entry_sensor_tenants():
+        try:
+            with tenant_cycle_context(tenant_id):
+                _poll_once(orchestrator)
+        except KeyError as e:
+            # Position-key KeyErrors must not spam ERROR after get_position harden
+            log(f"Entry sensor loop key skip tenant={tenant_id}: {e}", "WARNING")
+        except Exception as e:
+            log(f"Entry sensor loop error tenant={tenant_id}: {e}", "ERROR")
+
+
+def _run_sensor_cycle(orchestrator) -> None:
+    """One poll. Shadow matches off, then logs the shared list without enqueue."""
+    cfg = get_bot_config().entry_sensor_15m_config
+    mode = _shared_watchlist_mode(cfg)
+    if mode != "on":
+        _run_legacy_poll(orchestrator)
+    if mode == "shadow":
+        try:
+            _observe_shared_shadow(orchestrator, cfg)
+        except Exception as e:
+            log(f"Entry sensor shared shadow error: {e}", "ERROR")
+    elif mode == "on":
+        try:
+            _poll_shared(orchestrator, cfg)
+        except Exception as e:
+            log(f"Entry sensor shared loop error: {e}", "ERROR")
+
+
+def _loop_main(orchestrator) -> None:
+    """Off and shadow keep the default poll. On polls the shared list once."""
     while not _stop_event.is_set():
         try:
             get_bot_config().refresh()
-            for tenant_id in _entry_sensor_tenants():
-                try:
-                    with tenant_cycle_context(tenant_id):
-                        _poll_once(orchestrator)
-                except KeyError as e:
-                    # Position-key KeyErrors must not spam ERROR after get_position harden
-                    log(f"Entry sensor loop key skip tenant={tenant_id}: {e}", "WARNING")
-                except Exception as e:
-                    log(f"Entry sensor loop error tenant={tenant_id}: {e}", "ERROR")
+            _run_sensor_cycle(orchestrator)
         except Exception as e:
             log(f"Entry sensor loop error: {e}", "ERROR")
         interval = float(get_bot_config().entry_sensor_15m_config.get("poll_interval_sec", 20))

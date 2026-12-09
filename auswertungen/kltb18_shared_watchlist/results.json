@@ -1,0 +1,63 @@
+{
+  "window_start": "2026-12-02",
+  "universe": 107,
+  "legacy_seed": 27,
+  "movers": 5,
+  "tenants": 2,
+  "before": {
+    "trigger_bars": 135,
+    "watched_trigger_bars": 0,
+    "share": 0.0
+  },
+  "after": {
+    "trigger_bars": 135,
+    "watched_trigger_bars": 40,
+    "share": 0.2962962962962963
+  },
+  "spike_jobs_per_tenant_before": 0,
+  "spike_jobs_per_tenant_after_on": 40,
+  "spike_jobs_default_after_shadow": 40,
+  "per_mover": [
+    {
+      "symbol": "STRK/USDT",
+      "change_pct": 75.66,
+      "median_quote": 10254279.2,
+      "trigger_bars": 10,
+      "on_legacy_list": 0,
+      "on_shared_list": 0
+    },
+    {
+      "symbol": "POWER/USDT",
+      "change_pct": 58.69,
+      "median_quote": 877693.35,
+      "trigger_bars": 36,
+      "on_legacy_list": 0,
+      "on_shared_list": 4
+    },
+    {
+      "symbol": "PIEVERSE/USDT",
+      "change_pct": 47.47,
+      "median_quote": 3349289.98,
+      "trigger_bars": 32,
+      "on_legacy_list": 0,
+      "on_shared_list": 27
+    },
+    {
+      "symbol": "SOMI/USDT",
+      "change_pct": 41.45,
+      "median_quote": 583075.9,
+      "trigger_bars": 35,
+      "on_legacy_list": 0,
+      "on_shared_list": 7
+    },
+    {
+      "symbol": "ALGO/USDT",
+      "change_pct": 19.14,
+      "median_quote": 3839314.32,
+      "trigger_bars": 22,
+      "on_legacy_list": 0,
+      "on_shared_list": 2
+    }
+  ],
+  "note": "Before is the file-order watchlist seed and is an upper bound (held coins were not removed, exchange-price filter not applied). After membership for a trigger day is the shared rank of the previous closed daily bar. One detected spike is one job per tenant. The plan.md fee walk-forward was not run."
+}

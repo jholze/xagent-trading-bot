@@ -112,12 +112,32 @@ def _bump_stats(*, symbol: str, reason: str, failed: bool = False) -> None:
         _stats["last_job_reason"] = reason
 
 
+def _keep_shared_watch(cfg: dict) -> bool:
+    """Process config decides. One tenant body must not clear the shared list."""
+    from services.shared_sensor_watchlist import shared_watch_keeps_global_list
+
+    try:
+        from core.tenant_context import DEFAULT_TENANT
+        from data_manager import get_config
+
+        base = get_config(tenant_id=DEFAULT_TENANT)
+        sensor = base.get("entry_sensor_15m") if isinstance(base, dict) else None
+        if isinstance(sensor, dict):
+            return shared_watch_keeps_global_list(sensor)
+    except Exception:
+        pass
+    return shared_watch_keeps_global_list(cfg)
+
+
 def _process_entry_15m_job(orchestrator, job: EvalJob, price: float, coin: dict) -> dict | None:
     from core.actions import is_buy
 
     cfg = get_bot_config().entry_sensor_15m_config
     if _has_open_position(job.symbol, coin):
-        watch_15m_state.clear_watch(job.symbol)
+        # One tenant's open lot skips that tenant only. The shared list stays
+        # so the next tenant still sees the spike.
+        if not _keep_shared_watch(cfg):
+            watch_15m_state.clear_watch(job.symbol)
         return {"action": "HOLD", "symbol": job.symbol, "normalized_action": "HOLD"}
 
     from strategies.entry_sensor_15m import consume_pending_sensor_metrics
@@ -166,9 +186,11 @@ def _process_entry_15m_job(orchestrator, job: EvalJob, price: float, coin: dict)
     if executed and ENTRY_SENSOR_SOURCE in sources and is_buy(outcome.get("action", "")):
         from core.tenant_context import DEFAULT_TENANT, multi_tenant_enabled
 
-        # Multi-tenant: keep shared watch so other tenants still get the spike.
-        if not multi_tenant_enabled() and (
-            not job.tenant_id or job.tenant_id == DEFAULT_TENANT
+        # Multi-tenant, and the shared list, keep the symbol for the other books.
+        if (
+            not _keep_shared_watch(cfg)
+            and not multi_tenant_enabled()
+            and (not job.tenant_id or job.tenant_id == DEFAULT_TENANT)
         ):
             watch_15m_state.clear_watch(job.symbol)
     elif ENTRY_SENSOR_SOURCE in sources and not executed:
@@ -428,20 +450,31 @@ def enqueue_eval_for_watchers(
     config_raw: dict | None = None,
     force: bool = False,
     metrics: dict | None = None,
+    bind_books: bool = True,
+    tenants: list[str] | None = None,
 ) -> int:
-    """Enqueue for every active cycle tenant (same entry/webhook opportunity)."""
+    """Enqueue for every active cycle tenant (same entry/webhook opportunity).
+
+    ``bind_books=False`` stores the tenant id on the job without entering
+    ``tenant_cycle_context``. The sensor loop uses that so this thread does
+    not reload a book. The worker still binds the book when it runs the job.
+    """
+    from contextlib import nullcontext
+
     from core.tenant_context import DEFAULT_TENANT, multi_tenant_enabled
     from core.tenant_routing import iter_price_cycle_tenants, tenant_cycle_context
     from strategies.entry_sensor_15m import set_pending_sensor_metrics
 
-    tenants = (
-        list(iter_price_cycle_tenants())
-        if multi_tenant_enabled()
-        else [DEFAULT_TENANT]
-    )
+    if tenants is None:
+        tenants = (
+            list(iter_price_cycle_tenants())
+            if multi_tenant_enabled()
+            else [DEFAULT_TENANT]
+        )
     accepted = 0
     for tid in tenants:
-        with tenant_cycle_context(tid):
+        ctx = tenant_cycle_context(tid) if bind_books else nullcontext()
+        with ctx:
             if metrics is not None:
                 set_pending_sensor_metrics(symbol, metrics, tenant_id=tid)
             if enqueue_eval(
@@ -469,6 +502,8 @@ def enqueue_entry_15m_eval(
     *,
     config_raw: dict | None = None,
     metrics: dict | None = None,
+    bind_books: bool = True,
+    tenants: list[str] | None = None,
 ) -> int:
     return enqueue_eval_for_watchers(
         symbol,
@@ -477,6 +512,8 @@ def enqueue_entry_15m_eval(
         priority=PRIORITY_ENTRY_15M,
         config_raw=config_raw,
         metrics=metrics,
+        bind_books=bind_books,
+        tenants=tenants,
     )
 
 
