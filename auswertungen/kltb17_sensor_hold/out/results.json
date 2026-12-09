@@ -1,0 +1,385 @@
+{
+ "addendum_sha256": "9d7fde1f6b95bed4db9775dcc0865a8e6f728e55d1f43ac083383bed78720704",
+ "plan_sha256": "b9df7c9ea8050daca99f2af38a36423558517536ed8fd1caf659c7c543a9c190",
+ "size_usdt": 1000.0,
+ "n_universe": 76,
+ "n_frames": 76,
+ "raw_momentum_triggers": 301,
+ "decision": {
+  "henry_n": 0,
+  "default_n": 0,
+  "reason": "missing mcap excludes every entry; market_block not replayed; 15m does not cover 2026-08-01",
+  "committed_mode": "shadow"
+ },
+ "deviation_mcap_not_applied": {
+  "henry": {
+   "T72": {
+    "label": "henry-T72",
+    "n": 23,
+    "pnl_usdt": 1739.92,
+    "ret_pct_of_sleeve": 10.8745,
+    "max_dd_usdt": 2623.38,
+    "max_dd_pct_of_sleeve": 16.3961,
+    "folds_positive_counted": 3,
+    "folds": [
+     {
+      "start": "2026-08-01",
+      "counted": false,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-08-16",
+      "counted": false,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-08-31",
+      "counted": true,
+      "n": 4,
+      "pnl": -4.8
+     },
+     {
+      "start": "2026-09-15",
+      "counted": true,
+      "n": 3,
+      "pnl": -208.85
+     },
+     {
+      "start": "2026-09-30",
+      "counted": true,
+      "n": 4,
+      "pnl": 186.69
+     },
+     {
+      "start": "2026-10-15",
+      "counted": true,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-10-30",
+      "counted": true,
+      "n": 3,
+      "pnl": 1498.81
+     },
+     {
+      "start": "2026-11-14",
+      "counted": true,
+      "n": 6,
+      "pnl": 741.35
+     },
+     {
+      "start": "2026-11-29",
+      "counted": true,
+      "n": 3,
+      "pnl": -473.28
+     },
+     {
+      "start": "2026-12-14",
+      "counted": false,
+      "n": 0,
+      "pnl": 0.0
+     }
+    ],
+    "best_day": "2026-11-13",
+    "pnl_without_best_day": -292.36,
+    "best_symbol": "EVAA/USDT",
+    "pnl_without_best_symbol": 442.21,
+    "data_start": "2026-08-27T20:00:00+00:00",
+    "data_end": "2026-12-09T21:15:00+00:00",
+    "extra_2026-12-06_to_12-09_n": 3,
+    "extra_pnl_usdt": 250.39
+   },
+   "S1": {
+    "label": "henry-S1",
+    "n": 29,
+    "pnl_usdt": -549.86,
+    "ret_pct_of_sleeve": -3.4367,
+    "max_dd_usdt": 1024.24,
+    "max_dd_pct_of_sleeve": 6.4015,
+    "folds_positive_counted": 1,
+    "folds": [
+     {
+      "start": "2026-08-01",
+      "counted": false,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-08-16",
+      "counted": false,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-08-31",
+      "counted": true,
+      "n": 6,
+      "pnl": -326.0
+     },
+     {
+      "start": "2026-09-15",
+      "counted": true,
+      "n": 4,
+      "pnl": -86.85
+     },
+     {
+      "start": "2026-09-30",
+      "counted": true,
+      "n": 6,
+      "pnl": 602.35
+     },
+     {
+      "start": "2026-10-15",
+      "counted": true,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-10-30",
+      "counted": true,
+      "n": 3,
+      "pnl": -134.82
+     },
+     {
+      "start": "2026-11-14",
+      "counted": true,
+      "n": 7,
+      "pnl": -153.04
+     },
+     {
+      "start": "2026-11-29",
+      "counted": true,
+      "n": 3,
+      "pnl": -451.5
+     },
+     {
+      "start": "2026-12-14",
+      "counted": false,
+      "n": 0,
+      "pnl": 0.0
+     }
+    ],
+    "best_day": "2026-11-20",
+    "pnl_without_best_day": -767.86,
+    "best_symbol": "US/USDT",
+    "pnl_without_best_symbol": -1109.06,
+    "data_start": "2026-08-27T20:00:00+00:00",
+    "data_end": "2026-12-09T21:15:00+00:00",
+    "extra_2026-12-06_to_12-09_n": 4,
+    "extra_pnl_usdt": -88.75
+   },
+   "btc_hold_pct": null,
+   "nav": {
+    "overlap_days": 31,
+    "ist_end": 97215.88,
+    "combo_end": 96357.02,
+    "sleeve_pnl_on_nav_dates": -858.86,
+    "ist_max_dd_pct_on_curve": 2.7813,
+    "combo_max_dd_pct": 3.6402,
+    "frozen_ist_dd_cap_pct": 6.33
+   },
+   "criteria": {
+    "pass": false,
+    "reasons": [
+     "sleeve_net_not_positive",
+     "tenant_plus_sleeve_not_above_ist_on_overlap",
+     "sleeve_not_above_btc",
+     "sleeve_dd_above_henry_cap",
+     "n_below_30",
+     "fewer_than_6_of_10_folds",
+     "not_both_exit_models",
+     "depends_on_best_day_or_symbol",
+     "mcap_missing_excluded_or_not_applied",
+     "market_block_not_replayed",
+     "15m_history_does_not_cover_2026-08-01"
+    ]
+   },
+   "criteria_T72_net": 1739.92
+  },
+  "default": {
+   "T72": {
+    "label": "default-T72",
+    "n": 63,
+    "pnl_usdt": 5162.24,
+    "ret_pct_of_sleeve": 32.264,
+    "max_dd_usdt": 3954.81,
+    "max_dd_pct_of_sleeve": 24.7175,
+    "folds_positive_counted": 3,
+    "folds": [
+     {
+      "start": "2026-08-01",
+      "counted": false,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-08-16",
+      "counted": false,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-08-31",
+      "counted": true,
+      "n": 5,
+      "pnl": -255.7
+     },
+     {
+      "start": "2026-09-15",
+      "counted": true,
+      "n": 9,
+      "pnl": 1211.26
+     },
+     {
+      "start": "2026-09-30",
+      "counted": true,
+      "n": 7,
+      "pnl": -914.84
+     },
+     {
+      "start": "2026-10-15",
+      "counted": true,
+      "n": 4,
+      "pnl": -171.71
+     },
+     {
+      "start": "2026-10-30",
+      "counted": true,
+      "n": 9,
+      "pnl": 2256.85
+     },
+     {
+      "start": "2026-11-14",
+      "counted": true,
+      "n": 17,
+      "pnl": 4542.7
+     },
+     {
+      "start": "2026-11-29",
+      "counted": true,
+      "n": 12,
+      "pnl": -1506.32
+     },
+     {
+      "start": "2026-12-14",
+      "counted": false,
+      "n": 0,
+      "pnl": 0.0
+     }
+    ],
+    "best_day": "2026-11-28",
+    "pnl_without_best_day": -302.97,
+    "best_symbol": "EVAA/USDT",
+    "pnl_without_best_symbol": 414.77,
+    "data_start": "2026-08-27T20:00:00+00:00",
+    "data_end": "2026-12-09T21:15:00+00:00",
+    "extra_2026-12-06_to_12-09_n": 7,
+    "extra_pnl_usdt": 205.85
+   },
+   "S1": {
+    "label": "default-S1",
+    "n": 143,
+    "pnl_usdt": -3464.11,
+    "ret_pct_of_sleeve": -21.6507,
+    "max_dd_usdt": 5456.33,
+    "max_dd_pct_of_sleeve": 34.1021,
+    "folds_positive_counted": 0,
+    "folds": [
+     {
+      "start": "2026-08-01",
+      "counted": false,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-08-16",
+      "counted": false,
+      "n": 0,
+      "pnl": 0
+     },
+     {
+      "start": "2026-08-31",
+      "counted": true,
+      "n": 14,
+      "pnl": -108.42
+     },
+     {
+      "start": "2026-09-15",
+      "counted": true,
+      "n": 23,
+      "pnl": -620.23
+     },
+     {
+      "start": "2026-09-30",
+      "counted": true,
+      "n": 19,
+      "pnl": -489.67
+     },
+     {
+      "start": "2026-10-15",
+      "counted": true,
+      "n": 7,
+      "pnl": -461.21
+     },
+     {
+      "start": "2026-10-30",
+      "counted": true,
+      "n": 21,
+      "pnl": -104.44
+     },
+     {
+      "start": "2026-11-14",
+      "counted": true,
+      "n": 39,
+      "pnl": -1407.43
+     },
+     {
+      "start": "2026-11-29",
+      "counted": true,
+      "n": 20,
+      "pnl": -272.7
+     },
+     {
+      "start": "2026-12-14",
+      "counted": false,
+      "n": 0,
+      "pnl": 0.0
+     }
+    ],
+    "best_day": "2026-11-19",
+    "pnl_without_best_day": -4024.64,
+    "best_symbol": "DN/USDT",
+    "pnl_without_best_symbol": -3979.32,
+    "data_start": "2026-08-27T20:00:00+00:00",
+    "data_end": "2026-12-09T21:15:00+00:00",
+    "extra_2026-12-06_to_12-09_n": 9,
+    "extra_pnl_usdt": -169.88
+   },
+   "btc_hold_pct": null,
+   "nav": {
+    "note": "no default NAV series in the repo"
+   },
+   "criteria": {
+    "pass": false,
+    "reasons": [
+     "sleeve_net_not_positive",
+     "tenant_plus_sleeve_not_above_ist_on_overlap",
+     "sleeve_not_above_btc",
+     "sleeve_dd_above_henry_cap",
+     "combo_dd_above_cap",
+     "fewer_than_6_of_10_folds",
+     "not_both_exit_models",
+     "depends_on_best_day_or_symbol",
+     "mcap_missing_excluded_or_not_applied",
+     "market_block_not_replayed",
+     "15m_history_does_not_cover_2026-08-01"
+    ]
+   },
+   "criteria_T72_net": 5162.24
+  }
+ },
+ "harness": "python -m backtest.harness replays a recorded tape and has no entry-sensor generator"
+}

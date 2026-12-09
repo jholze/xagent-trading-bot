@@ -383,11 +383,30 @@ class DecisionEngine:
         )
         from strategies.sensor_entry_policy import (
             apply_sensor_hold_policy,
+            hold_override_mode,
+            note_sensor_hold_drop,
             resolve_sensor_usdt,
         )
         from strategies.trading_modes import MODE_DEFENSIVE, MODE_GRID, MODE_HYBRID, MODE_MOMENTUM
 
+        tenant_id = ""
+        try:
+            from core.tenant_context import resolve_tenant_id
+
+            tenant_id = str(resolve_tenant_id() or "")
+        except Exception:
+            tenant_id = ""
+        spike = getattr(sensor, "volume_spike_ratio", None)
+
         if trading_mode == MODE_DEFENSIVE:
+            note_sensor_hold_drop(
+                symbol=symbol,
+                tenant=tenant_id,
+                trading_mode=trading_mode,
+                hold_override="off",
+                tech=normalized,
+                spike=spike,
+            )
             return normalized, sources, confidence, "sensor off in DEFENSIVE", ""
 
         action, block_reason = apply_sensor_hold_policy(
@@ -396,8 +415,34 @@ class DecisionEngine:
             cfg=cfg,
             sensor_action=sensor.action,
             tech_already_buy=is_buy(tech_norm),
+            tenant_id=tenant_id,
         )
         if action is None:
+            would_usdt = None
+            try:
+                mode = hold_override_mode(trading_mode, cfg, tenant_id=tenant_id)
+            except Exception:
+                mode = "block"
+            if mode == "shadow":
+                try:
+                    base = float(get_bot_config().max_usdt_per_trade or 500)
+                    would_usdt = resolve_sensor_usdt(
+                        trading_mode,
+                        volatility_tier=vol_tier,
+                        max_usdt_per_trade=base,
+                        cfg=cfg,
+                    )
+                except Exception:
+                    would_usdt = None
+            note_sensor_hold_drop(
+                symbol=symbol,
+                tenant=tenant_id,
+                trading_mode=trading_mode,
+                hold_override=mode,
+                tech=normalized,
+                spike=spike,
+                would_usdt=would_usdt,
+            )
             return normalized, sources, confidence, block_reason, ""
 
         try:
