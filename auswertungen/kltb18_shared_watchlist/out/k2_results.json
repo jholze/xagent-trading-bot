@@ -1,0 +1,752 @@
+{
+ "addendum_sha256": "b4064d1dc87fe652b76b5b7a31ea1d7bcfd1a835618bbb7d655875b1bcf7d647",
+ "k17_pin": "0b16386257947e1aee5383ab9e15ecac05e376e8",
+ "plan_sha256": "b9df7c9ea8050daca99f2af38a36423558517536ed8fd1caf659c7c543a9c190",
+ "legacy_seed_n": 27,
+ "n_frames": 76,
+ "raw_henry": 53,
+ "raw_default": 301,
+ "criteria_function": "bt_sensor_hold.criteria",
+ "sleeves": {
+  "henry": {
+   "before": {
+    "T72": {
+     "label": "henry-T72",
+     "n": 0,
+     "pnl_usdt": 0,
+     "ret_pct_of_sleeve": 0.0,
+     "max_dd_usdt": 0.0,
+     "max_dd_pct_of_sleeve": 0.0,
+     "folds_positive_counted": 0,
+     "folds": [
+      {
+       "start": "2026-08-01",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-16",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-31",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-09-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-09-30",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-30",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-11-14",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-11-29",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-12-14",
+       "counted": false,
+       "n": 0,
+       "pnl": 0.0
+      }
+     ],
+     "best_day": null,
+     "pnl_without_best_day": 0.0,
+     "best_symbol": null,
+     "pnl_without_best_symbol": 0.0,
+     "data_start": "2026-08-27T20:00:00+00:00",
+     "data_end": "2026-12-09T21:15:00+00:00",
+     "extra_n": 0,
+     "extra_pnl_usdt": 0
+    },
+    "S1": {
+     "label": "henry-S1",
+     "n": 0,
+     "pnl_usdt": 0,
+     "ret_pct_of_sleeve": 0.0,
+     "max_dd_usdt": 0.0,
+     "max_dd_pct_of_sleeve": 0.0,
+     "folds_positive_counted": 0,
+     "folds": [
+      {
+       "start": "2026-08-01",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-16",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-31",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-09-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-09-30",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-30",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-11-14",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-11-29",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-12-14",
+       "counted": false,
+       "n": 0,
+       "pnl": 0.0
+      }
+     ],
+     "best_day": null,
+     "pnl_without_best_day": 0.0,
+     "best_symbol": null,
+     "pnl_without_best_symbol": 0.0,
+     "data_start": "2026-08-27T20:00:00+00:00",
+     "data_end": "2026-12-09T21:15:00+00:00",
+     "extra_n": 0,
+     "extra_pnl_usdt": 0
+    },
+    "btc_hold_pct": null,
+    "nav": {
+     "overlap_days": 31,
+     "ist_end": 97215.88,
+     "combo_end": 97215.88,
+     "sleeve_pnl_on_nav_dates": 0.0,
+     "ist_max_dd_pct_on_curve": 2.7813,
+     "combo_max_dd_pct": 2.7813,
+     "frozen_ist_dd_cap_pct": 6.33
+    },
+    "criteria": {
+     "pass": false,
+     "reasons": [
+      "sleeve_net_not_positive",
+      "tenant_plus_sleeve_not_above_ist_on_overlap",
+      "sleeve_not_above_btc",
+      "n_below_30",
+      "fewer_than_6_of_10_folds",
+      "not_both_exit_models",
+      "depends_on_best_day_or_symbol",
+      "mcap_missing_excluded_or_not_applied",
+      "market_block_not_replayed",
+      "15m_history_does_not_cover_2026-08-01"
+     ]
+    },
+    "n_rows": 0
+   },
+   "after": {
+    "T72": {
+     "label": "henry-T72",
+     "n": 18,
+     "pnl_usdt": -450.33,
+     "ret_pct_of_sleeve": -2.8146,
+     "max_dd_usdt": 3574.13,
+     "max_dd_pct_of_sleeve": 22.3383,
+     "folds_positive_counted": 1,
+     "folds": [
+      {
+       "start": "2026-08-01",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-16",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-31",
+       "counted": true,
+       "n": 3,
+       "pnl": -511.32
+      },
+      {
+       "start": "2026-09-15",
+       "counted": true,
+       "n": 2,
+       "pnl": -176.15
+      },
+      {
+       "start": "2026-09-30",
+       "counted": true,
+       "n": 3,
+       "pnl": -578.98
+      },
+      {
+       "start": "2026-10-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-30",
+       "counted": true,
+       "n": 3,
+       "pnl": 1498.81
+      },
+      {
+       "start": "2026-11-14",
+       "counted": true,
+       "n": 4,
+       "pnl": -209.4
+      },
+      {
+       "start": "2026-11-29",
+       "counted": true,
+       "n": 3,
+       "pnl": -473.28
+      },
+      {
+       "start": "2026-12-14",
+       "counted": false,
+       "n": 0,
+       "pnl": 0.0
+      }
+     ],
+     "best_day": "2026-11-13",
+     "pnl_without_best_day": -2482.61,
+     "best_symbol": "EVAA/USDT",
+     "pnl_without_best_symbol": -801.94,
+     "data_start": "2026-08-27T20:00:00+00:00",
+     "data_end": "2026-12-09T21:15:00+00:00",
+     "extra_n": 3,
+     "extra_pnl_usdt": 250.39
+    },
+    "S1": {
+     "label": "henry-S1",
+     "n": 21,
+     "pnl_usdt": -1061.86,
+     "ret_pct_of_sleeve": -6.6367,
+     "max_dd_usdt": 1324.83,
+     "max_dd_pct_of_sleeve": 8.2802,
+     "folds_positive_counted": 1,
+     "folds": [
+      {
+       "start": "2026-08-01",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-16",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-31",
+       "counted": true,
+       "n": 3,
+       "pnl": -473.0
+      },
+      {
+       "start": "2026-09-15",
+       "counted": true,
+       "n": 3,
+       "pnl": -135.85
+      },
+      {
+       "start": "2026-09-30",
+       "counted": true,
+       "n": 4,
+       "pnl": 384.35
+      },
+      {
+       "start": "2026-10-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-30",
+       "counted": true,
+       "n": 3,
+       "pnl": -134.82
+      },
+      {
+       "start": "2026-11-14",
+       "counted": true,
+       "n": 5,
+       "pnl": -251.04
+      },
+      {
+       "start": "2026-11-29",
+       "counted": true,
+       "n": 3,
+       "pnl": -451.5
+      },
+      {
+       "start": "2026-12-14",
+       "counted": false,
+       "n": 0,
+       "pnl": 0.0
+      }
+     ],
+     "best_day": "2026-10-01",
+     "pnl_without_best_day": -1230.86,
+     "best_symbol": "US/USDT",
+     "pnl_without_best_symbol": -1572.06,
+     "data_start": "2026-08-27T20:00:00+00:00",
+     "data_end": "2026-12-09T21:15:00+00:00",
+     "extra_n": 4,
+     "extra_pnl_usdt": -88.75
+    },
+    "btc_hold_pct": null,
+    "nav": {
+     "overlap_days": 31,
+     "ist_end": 97215.88,
+     "combo_end": 96259.02,
+     "sleeve_pnl_on_nav_dates": -956.86,
+     "ist_max_dd_pct_on_curve": 2.7813,
+     "combo_max_dd_pct": 3.7382,
+     "frozen_ist_dd_cap_pct": 6.33
+    },
+    "criteria": {
+     "pass": false,
+     "reasons": [
+      "sleeve_net_not_positive",
+      "tenant_plus_sleeve_not_above_ist_on_overlap",
+      "sleeve_not_above_btc",
+      "sleeve_dd_above_henry_cap",
+      "n_below_30",
+      "fewer_than_6_of_10_folds",
+      "not_both_exit_models",
+      "depends_on_best_day_or_symbol",
+      "mcap_missing_excluded_or_not_applied",
+      "market_block_not_replayed",
+      "15m_history_does_not_cover_2026-08-01"
+     ]
+    },
+    "n_rows": 41
+   }
+  },
+  "default": {
+   "before": {
+    "T72": {
+     "label": "default-T72",
+     "n": 0,
+     "pnl_usdt": 0,
+     "ret_pct_of_sleeve": 0.0,
+     "max_dd_usdt": 0.0,
+     "max_dd_pct_of_sleeve": 0.0,
+     "folds_positive_counted": 0,
+     "folds": [
+      {
+       "start": "2026-08-01",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-16",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-31",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-09-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-09-30",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-30",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-11-14",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-11-29",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-12-14",
+       "counted": false,
+       "n": 0,
+       "pnl": 0.0
+      }
+     ],
+     "best_day": null,
+     "pnl_without_best_day": 0.0,
+     "best_symbol": null,
+     "pnl_without_best_symbol": 0.0,
+     "data_start": "2026-08-27T20:00:00+00:00",
+     "data_end": "2026-12-09T21:15:00+00:00",
+     "extra_n": 0,
+     "extra_pnl_usdt": 0
+    },
+    "S1": {
+     "label": "default-S1",
+     "n": 0,
+     "pnl_usdt": 0,
+     "ret_pct_of_sleeve": 0.0,
+     "max_dd_usdt": 0.0,
+     "max_dd_pct_of_sleeve": 0.0,
+     "folds_positive_counted": 0,
+     "folds": [
+      {
+       "start": "2026-08-01",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-16",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-31",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-09-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-09-30",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-15",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-10-30",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-11-14",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-11-29",
+       "counted": true,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-12-14",
+       "counted": false,
+       "n": 0,
+       "pnl": 0.0
+      }
+     ],
+     "best_day": null,
+     "pnl_without_best_day": 0.0,
+     "best_symbol": null,
+     "pnl_without_best_symbol": 0.0,
+     "data_start": "2026-08-27T20:00:00+00:00",
+     "data_end": "2026-12-09T21:15:00+00:00",
+     "extra_n": 0,
+     "extra_pnl_usdt": 0
+    },
+    "btc_hold_pct": null,
+    "nav": {
+     "note": "no default NAV series in the repo"
+    },
+    "criteria": {
+     "pass": false,
+     "reasons": [
+      "sleeve_net_not_positive",
+      "tenant_plus_sleeve_not_above_ist_on_overlap",
+      "sleeve_not_above_btc",
+      "combo_dd_above_cap",
+      "n_below_30",
+      "fewer_than_6_of_10_folds",
+      "not_both_exit_models",
+      "depends_on_best_day_or_symbol",
+      "mcap_missing_excluded_or_not_applied",
+      "market_block_not_replayed",
+      "15m_history_does_not_cover_2026-08-01"
+     ]
+    },
+    "n_rows": 0
+   },
+   "after": {
+    "T72": {
+     "label": "default-T72",
+     "n": 38,
+     "pnl_usdt": -1222.3,
+     "ret_pct_of_sleeve": -7.6394,
+     "max_dd_usdt": 6113.74,
+     "max_dd_pct_of_sleeve": 38.2109,
+     "folds_positive_counted": 2,
+     "folds": [
+      {
+       "start": "2026-08-01",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-16",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-31",
+       "counted": true,
+       "n": 3,
+       "pnl": -295.1
+      },
+      {
+       "start": "2026-09-15",
+       "counted": true,
+       "n": 5,
+       "pnl": 1878.69
+      },
+      {
+       "start": "2026-09-30",
+       "counted": true,
+       "n": 4,
+       "pnl": -868.49
+      },
+      {
+       "start": "2026-10-15",
+       "counted": true,
+       "n": 2,
+       "pnl": -164.02
+      },
+      {
+       "start": "2026-10-30",
+       "counted": true,
+       "n": 6,
+       "pnl": 1848.86
+      },
+      {
+       "start": "2026-11-14",
+       "counted": true,
+       "n": 11,
+       "pnl": -1952.26
+      },
+      {
+       "start": "2026-11-29",
+       "counted": true,
+       "n": 7,
+       "pnl": -1669.98
+      },
+      {
+       "start": "2026-12-14",
+       "counted": false,
+       "n": 0,
+       "pnl": 0.0
+      }
+     ],
+     "best_day": "2026-09-17",
+     "pnl_without_best_day": -3392.21,
+     "best_symbol": "AKE/USDT",
+     "pnl_without_best_symbol": -2819.41,
+     "data_start": "2026-08-27T20:00:00+00:00",
+     "data_end": "2026-12-09T21:15:00+00:00",
+     "extra_n": 6,
+     "extra_pnl_usdt": 21.84
+    },
+    "S1": {
+     "label": "default-S1",
+     "n": 71,
+     "pnl_usdt": -4686.54,
+     "ret_pct_of_sleeve": -29.2909,
+     "max_dd_usdt": 5184.91,
+     "max_dd_pct_of_sleeve": 32.4057,
+     "folds_positive_counted": 0,
+     "folds": [
+      {
+       "start": "2026-08-01",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-16",
+       "counted": false,
+       "n": 0,
+       "pnl": 0
+      },
+      {
+       "start": "2026-08-31",
+       "counted": true,
+       "n": 8,
+       "pnl": -522.42
+      },
+      {
+       "start": "2026-09-15",
+       "counted": true,
+       "n": 8,
+       "pnl": -29.11
+      },
+      {
+       "start": "2026-09-30",
+       "counted": true,
+       "n": 11,
+       "pnl": -391.96
+      },
+      {
+       "start": "2026-10-15",
+       "counted": true,
+       "n": 5,
+       "pnl": -375.0
+      },
+      {
+       "start": "2026-10-30",
+       "counted": true,
+       "n": 12,
+       "pnl": -653.45
+      },
+      {
+       "start": "2026-11-14",
+       "counted": true,
+       "n": 19,
+       "pnl": -2216.49
+      },
+      {
+       "start": "2026-11-29",
+       "counted": true,
+       "n": 8,
+       "pnl": -498.11
+      },
+      {
+       "start": "2026-12-14",
+       "counted": false,
+       "n": 0,
+       "pnl": 0.0
+      }
+     ],
+     "best_day": "2026-09-21",
+     "pnl_without_best_day": -4981.25,
+     "best_symbol": "VELVET/USDT",
+     "pnl_without_best_symbol": -4974.34,
+     "data_start": "2026-08-27T20:00:00+00:00",
+     "data_end": "2026-12-09T21:15:00+00:00",
+     "extra_n": 7,
+     "extra_pnl_usdt": -189.64
+    },
+    "btc_hold_pct": null,
+    "nav": {
+     "note": "no default NAV series in the repo"
+    },
+    "criteria": {
+     "pass": false,
+     "reasons": [
+      "sleeve_net_not_positive",
+      "tenant_plus_sleeve_not_above_ist_on_overlap",
+      "sleeve_not_above_btc",
+      "sleeve_dd_above_henry_cap",
+      "combo_dd_above_cap",
+      "fewer_than_6_of_10_folds",
+      "not_both_exit_models",
+      "depends_on_best_day_or_symbol",
+      "mcap_missing_excluded_or_not_applied",
+      "market_block_not_replayed",
+      "15m_history_does_not_cover_2026-08-01"
+     ]
+    },
+    "n_rows": 129
+   }
+  }
+ },
+ "commit_on": false
+}

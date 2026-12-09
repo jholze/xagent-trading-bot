@@ -41,7 +41,7 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | `desk` | `<dict len=3>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `dry_run_defaults` | `<dict len=29>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `entry_guard` | `<dict len=9>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
-| `entry_sensor_15m` | `<dict len=37>` | 15m volume sensor. shared_watchlist.mode is off, shadow, or on. |
+| `entry_sensor_15m` | `<dict len=37>` | 15m volume sensor. shared_watchlist.mode is off, shadow (log only), or on. |
 | `exit_realtime` | `<dict len=13>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_rotation` | `<dict len=3>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_sensor` | `<dict len=8>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
@@ -194,6 +194,6 @@ Discovered **83** command tokens from `notifications/telegram_commands/`. Human 
 - `risk.*` / `costs.*` — money path (Jens for live).
 - `volatile_altcoin.*` / `stable_altcoin.*` / `mid_cap_defaults.*` — profile overlays.
 - `rule_switches` — tenant feature switches.
-- `entry_sensor_15m.shared_watchlist` — off keeps the default-tenant poll; shadow or on builds one Gate watch list (docs/concepts/shared-sensor-watchlist.md).
+- `entry_sensor_15m.shared_watchlist` — off and shadow keep the default-tenant poll; shadow only logs the shared list; on polls it and enqueues every cycle tenant (docs/concepts/shared-sensor-watchlist.md).
 - `observability.*` — digests, explanations, telemetry.
 

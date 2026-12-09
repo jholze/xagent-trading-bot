@@ -50,4 +50,14 @@ AC7. Ranked size never exceeds `max_watched_coins`, and a shared poll does not l
 
 ## Evidence
 
-Share of configured mover-trigger bars that fell on the watch list, old seed versus shared seed, plus spike jobs per tenant. Method and numbers: `auswertungen/kltb18_shared_watchlist/report.md` and `docs/evidence/kltb18-shared-watchlist.md`. Trading effect is not claimed here. The plan.md walk-forward (fees 0.70 % round trip, 0.20 % slippage per side, 30/15, n ≥ 30) stays the bar before calling the sleeve profitable. K2 in that plan is watch-list parity, which this mode measures as coverage, not as PnL.
+Share of configured mover-trigger bars that fell on the watch list, old seed versus shared seed, plus spike jobs per tenant. Method and numbers: `auswertungen/kltb18_shared_watchlist/report.md`. Trading effect is not claimed here. The plan.md walk-forward (fees 0.70 % round trip, 0.20 % slippage per side, 30/15, n ≥ 30) stays the bar before calling the sleeve profitable. K2 in that plan is watch-list parity, which this mode measures as coverage, not as PnL.
+
+## Rev 1 (2026-12-09) — shadow is observe-only
+
+Kay review B1. Rev 0's shadow row is superseded. `off` and `shadow` both run today's default-tenant poll and seed (`_poll_once`, `resolve_market_cap_usd`, same `watch_15m_state`). Shadow also builds the shared rank in memory and spike-detects it without writing that state and without enqueue. A spike logs `15m shared shadow <symbol>: would_watch / would_fan_out tenants=[...]` and one `obs_shared_watch_shadow` row. Only `on` enqueues, and only `on` keeps the global symbol when one tenant holds it.
+
+AC8. For the same inputs, shadow and off produce the same enqueue calls and the same watch symbols. The shadow pass still logs the would-fan-out line and the obs row, and it does not enqueue the shared-list symbol. Test: `test_shadow_matches_off_enqueue_and_watch`.
+
+`test_shadow_enqueues_default_only` asserted the Rev 0 behaviour (shadow enqueues the default tenant). That assertion is replaced because B1 forbids any enqueue from shadow. `test_shared_loop_on_a_fresh_thread_does_not_bind` now pins mode `on`, which is the path that must not enter `tenant_cycle_context`.
+
+K2 was run after addendum `14728c8`. The imported criteria function returned pass false for henry and for default. `on` stays uncommitted. Numbers: `docs/evidence/852.md`.
