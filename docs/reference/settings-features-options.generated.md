@@ -41,7 +41,7 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | `desk` | `<dict len=3>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `dry_run_defaults` | `<dict len=29>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `entry_guard` | `<dict len=9>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
-| `entry_sensor_15m` | `<dict len=36>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
+| `entry_sensor_15m` | `<dict len=37>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_realtime` | `<dict len=13>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_rotation` | `<dict len=3>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_sensor` | `<dict len=8>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
