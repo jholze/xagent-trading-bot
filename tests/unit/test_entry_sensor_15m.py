@@ -481,6 +481,9 @@ class TestEntrySensorLoop:
         from services import entry_sensor_loop
         from services.entry_sensor_loop import start_entry_sensor_loop
 
+        # Shadow reloads config.json inside the thread and would fetch tickers.
+        # This test only checks that the thread starts, on the off path.
+        monkeypatch.setattr(entry_sensor_loop, "_shared_watchlist_mode", lambda cfg=None: "off")
         monkeypatch.setattr(entry_sensor_loop, "_loop_thread", None)
         orch = MagicMock()
         orch.market = MarketService()
