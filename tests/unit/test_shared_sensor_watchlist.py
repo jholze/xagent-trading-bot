@@ -264,16 +264,119 @@ def test_shared_poll_does_not_buy(monkeypatch, tmp_path):
     assert watch_15m_state.is_watched("BBB/USDT")
 
 
-def test_shadow_enqueues_default_only(monkeypatch, tmp_path):
+def test_shadow_matches_off_enqueue_and_watch(monkeypatch, tmp_path):
+    """Rev 1: shadow keeps the legacy poll. Same enqueue calls and watch state as off."""
+    from services import entry_sensor_loop
+
     _isolate_watch(monkeypatch, tmp_path)
-    watch_15m_state.set_watch("BBB/USDT", "4h", reason="shared_watchlist", ttl_hours=24)
-    enqueued: list[dict] = []
-    cfg = _sensor_cfg("shadow")
-    loop, orch = _arm_shared_poll(monkeypatch, cfg, buys=[], enqueued=enqueued)
-    monkeypatch.setattr(loop, "_cycle_tenant_ids", lambda: [DEFAULT_TENANT, "henry"])
-    loop._poll_shared(orch, cfg)
-    assert enqueued[0]["bind_books"] is False
-    assert enqueued[0]["tenants"] == [DEFAULT_TENANT]
+    calls: list = []
+    logs: list[str] = []
+    obs: list = []
+    seen: list[str] = []
+
+    def _enqueue(*args, **kwargs):
+        calls.append((args, kwargs))
+        return 1
+
+    @contextmanager
+    def _ctx(tid, **_k):
+        seen.append(str(tid))
+        yield
+
+    monkeypatch.setattr("core.tenant_routing.tenant_cycle_context", _ctx)
+    monkeypatch.setattr("services.eval_queue_runtime.enqueue_entry_15m_eval", _enqueue)
+    monkeypatch.setattr("bus.eval_queue.eval_queue_enabled", lambda *_a, **_k: True)
+    monkeypatch.setattr(
+        entry_sensor_loop,
+        "get_gate_prices_batch",
+        lambda symbols: {symbol: 1.0 for symbol in symbols},
+    )
+    monkeypatch.setattr(entry_sensor_loop, "_shadow_exit_prices", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        entry_sensor_loop,
+        "_coin_by_symbol",
+        lambda symbol, entry=None: {"symbol": symbol, "timeframe": "4h", "active": True},
+    )
+    monkeypatch.setattr(entry_sensor_loop, "_has_open_position", lambda *_a, **_k: False)
+    monkeypatch.setattr(
+        "data.cmc_market_cap.resolve_market_cap_usd",
+        lambda symbol, coin=None: 50_000_000,
+    )
+    monkeypatch.setattr(
+        "services.market_policy_fusion.get_global_market_bias",
+        lambda: {"active": False},
+    )
+    monkeypatch.setattr(
+        entry_sensor_loop,
+        "log",
+        lambda message, level="INFO": logs.append(str(message)),
+    )
+    monkeypatch.setattr(
+        "services.observe_streams.mirror_record",
+        lambda collection, record: obs.append((collection, record)),
+    )
+    monkeypatch.setattr(
+        "services.shared_sensor_watchlist.load_rank_rows",
+        lambda *_a, **_k: [
+            {"symbol": "CCC/USDT", "quote_volume_24h": 9_000_000, "relative_strength": 40},
+        ],
+    )
+    monkeypatch.setattr(entry_sensor_loop, "_cycle_tenant_ids", lambda: [DEFAULT_TENANT, "henry"])
+
+    class _Market:
+        def fetch_ohlcv(self, *_a, **_k):
+            return object()
+
+        def compute_15m_sensor_metrics(self, *_a, **_k):
+            return dict(_SPIKE)
+
+    orch = MagicMock()
+    orch.market = _Market()
+    orch.process_entry_sensor.side_effect = AssertionError("buy")
+    mode_box = {"mode": "off"}
+
+    def _bot():
+        bot = MagicMock()
+        cfg = _sensor_cfg(mode_box["mode"])
+        bot.exchange = "gate"
+        bot.raw = {"entry_sensor_15m": cfg, "gainer_universe": {}}
+        bot.entry_sensor_15m_config = cfg
+        bot.refresh.return_value = None
+        return bot
+
+    monkeypatch.setattr(entry_sensor_loop, "get_bot_config", _bot)
+
+    def _once(mode: str):
+        mode_box["mode"] = mode
+        calls.clear()
+        seen.clear()
+        entry_sensor_loop.reset_poll_state_for_tests()
+        watch_15m_state.clear_all_watches_for_tests()
+        watch_15m_state.set_watch("BBB/USDT", "4h", reason="watchlist", ttl_hours=24)
+
+        def _wait(_sec=0):
+            entry_sensor_loop._stop_event.set()
+
+        monkeypatch.setattr(entry_sensor_loop._stop_event, "wait", _wait)
+        entry_sensor_loop._loop_main(orch)
+        symbols = sorted(item["symbol"] for item in watch_15m_state.list_watched())
+        return list(calls), symbols, list(seen)
+
+    off = _once("off")
+    shadow = _once("shadow")
+    assert off[0] and off[0][0][0][0] == "BBB/USDT"
+    assert shadow[0] == off[0]
+    assert shadow[1] == off[1] == ["BBB/USDT"]
+    assert shadow[2] == off[2] == [DEFAULT_TENANT]
+    assert all(call[0][0] != "CCC/USDT" for call in shadow[0])
+    assert any(
+        "15m shared shadow CCC/USDT: would_watch / would_fan_out tenants=" in line
+        for line in logs
+    )
+    assert any(
+        collection == "obs_shared_watch_shadow" and record.get("symbol") == "CCC/USDT"
+        for collection, record in obs
+    )
 
 
 def test_mode_off_polls_only_default(monkeypatch):
@@ -331,7 +434,7 @@ def test_shared_loop_on_a_fresh_thread_does_not_bind(monkeypatch):
     from services import entry_sensor_loop
 
     entry_sensor_loop.reset_poll_state_for_tests()
-    monkeypatch.setattr(entry_sensor_loop, "_shared_watchlist_mode", lambda cfg=None: "shadow")
+    monkeypatch.setattr(entry_sensor_loop, "_shared_watchlist_mode", lambda cfg=None: "on")
     entered: list[str] = []
 
     def _ctx(*_a, **_k):
@@ -405,7 +508,8 @@ def test_shared_poll_leaks_no_tenant_context(mode, monkeypatch, tmp_path):
     _isolate_watch(monkeypatch, tmp_path)
     watch_15m_state.set_watch("BBB/USDT", "4h", reason="shared_watchlist", ttl_hours=24)
     cfg = _sensor_cfg(mode)
-    loop, orch = _arm_shared_poll(monkeypatch, cfg, buys=[], enqueued=[])
+    enqueued: list = []
+    loop, orch = _arm_shared_poll(monkeypatch, cfg, buys=[], enqueued=enqueued)
     contexts: list[str] = []
 
     def _ctx(*_a, **_k):
@@ -413,7 +517,17 @@ def test_shared_poll_leaks_no_tenant_context(mode, monkeypatch, tmp_path):
         raise AssertionError("tenant context")
 
     monkeypatch.setattr("core.tenant_routing.tenant_cycle_context", _ctx)
+    monkeypatch.setattr(
+        "services.shared_sensor_watchlist.load_rank_rows",
+        lambda *_a, **_k: [
+            {"symbol": "CCC/USDT", "quote_volume_24h": 1_000_000, "relative_strength": 1},
+        ],
+    )
     assert current_tenant_context() is None
-    loop._poll_shared(orch, cfg)
+    if mode == "shadow":
+        loop._observe_shared_shadow(orch, cfg)
+        assert enqueued == []
+    else:
+        loop._poll_shared(orch, cfg)
     assert current_tenant_context() is None
     assert contexts == []

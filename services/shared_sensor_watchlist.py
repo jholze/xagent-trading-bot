@@ -47,8 +47,11 @@ def shared_watchlist_mode(sensor_cfg: dict | None) -> str:
 
 
 def shared_watch_keeps_global_list(sensor_cfg: dict | None) -> bool:
-    """Shadow and on must not drop the symbol because one tenant holds it."""
-    return shared_watchlist_mode(sensor_cfg) != "off"
+    """Only ``on`` keeps the symbol when one tenant holds it.
+
+    ``shadow`` is observe-only, so the legacy watch still clears the way ``off`` does.
+    """
+    return shared_watchlist_mode(sensor_cfg) == "on"
 
 
 def entry_timeframe(sensor_cfg: dict | None) -> str:
