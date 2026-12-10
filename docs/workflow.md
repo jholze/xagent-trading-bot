@@ -36,7 +36,7 @@ Model-family rule: at least two different model families see every PR, and the a
 same family (Grok codes → DeepSeek and Claude review).
 
 High-risk paths (final Claude Opus review required): `aria_bot.py`, `execution/`, `risk/`, `*.live.json`, and every
-entry of `ci/money_paths.json` (`strategies/`, `services/gainer_signal/`, `services/dca_sniper/`, risk/cost/sizing keys
+entry of `ci/money_paths.json` (`strategies/`, `services/gainer_signal/`, `services/dca_sniper/`, `services/universe/`, `services/gainer_universe/`, risk/cost/sizing keys
 in `config.json`, plus the patterns `aria_bot.py` and `*.live.json`).
 
 ## Flow

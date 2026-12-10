@@ -27,7 +27,7 @@ touch live trading. For any Grok-delegated change that lands in those areas:
 Lower-stakes areas (backtesting, data fetching, notifications, docs, tests, tooling) can be delegated more freely.
 
 The full money-path list used by CI is `ci/money_paths.json` (see "Money path" below). It adds `strategies/`,
-`services/gainer_signal/`, `services/dca_sniper/`, and the risk/cost/sizing keys of `config.json` to the areas above.
+`services/gainer_signal/`, `services/dca_sniper/`, `services/universe/`, `services/gainer_universe/`, and the risk/cost/sizing keys of `config.json` to the areas above.
 
 ## Mandatory rules
 
