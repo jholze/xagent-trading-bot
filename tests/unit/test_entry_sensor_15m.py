@@ -477,10 +477,22 @@ class TestEntrySensorLoop:
         entry_sensor_loop.reset_poll_state_for_tests()
         clear_positions_memory()
 
-    def test_loop_module_import(self, monkeypatch):
+    @pytest.mark.parametrize("shared_mode", ["off", "shadow"])
+    def test_loop_module_import(self, monkeypatch, shared_mode):
         from services import entry_sensor_loop
         from services.entry_sensor_loop import start_entry_sensor_loop
 
+        # The thread reloads config. Shadow must not call Gate while this test
+        # only checks that the thread starts.
+        monkeypatch.setattr(
+            entry_sensor_loop,
+            "_shared_watchlist_mode",
+            lambda cfg=None, _mode=shared_mode: _mode,
+        )
+        monkeypatch.setattr(
+            "services.gainer_universe.scanner.fetch_gate_tickers",
+            lambda: {},
+        )
         monkeypatch.setattr(entry_sensor_loop, "_loop_thread", None)
         orch = MagicMock()
         orch.market = MarketService()

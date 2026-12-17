@@ -66,12 +66,17 @@ def _dca_payload() -> dict:
     return {"symbol": _ZEC, "timeframe": _TF, "usdt": 10, "price": 100}
 
 
-def test_NR1_fresh_thread_sees_open_zec_and_not_an_empty_symbol(monkeypatch):
+@pytest.mark.parametrize("shared_mode", ["off", "shadow"])
+def test_NR1_fresh_thread_sees_open_zec_and_not_an_empty_symbol(monkeypatch, shared_mode):
     """Open ZEC is present. A symbol with no lot is not. Both from a fresh thread."""
     import services.entry_sensor_loop as sensor
 
     P.reset_all_position_stores_for_tests()
     P.positions[_ZEC_KEY] = _lot(1.5945, 1534.20)
+    monkeypatch.setattr(
+        sensor, "_shared_watchlist_mode", lambda cfg=None, _mode=shared_mode: _mode
+    )
+    monkeypatch.setattr("services.gainer_universe.scanner.fetch_gate_tickers", lambda: {})
     monkeypatch.setattr("core.tenant_context.multi_tenant_enabled", lambda: False)
     seen: dict = {}
     sensor._stop_event.clear()
