@@ -28,6 +28,67 @@ _DEFAULT_HOLD_OVERRIDE_BY_MODE = {
     "": "block",
 }
 
+# MOMENTUM-only tenant switch (KLTB-17). Anything else blocks the buy.
+_MOMENTUM_HOLD_MODES = ("block", "shadow", "allow_with_conditions")
+OBS_SENSOR_HOLD = "obs_sensor_hold"
+
+
+def _momentum_hold_literal(value: Any) -> str | None:
+    """Blank or null falls through. Any other non-literal is ``block``."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("", "none", "null"):
+            return None
+        if text in _MOMENTUM_HOLD_MODES:
+            return text
+    return "block"
+
+
+def _momentum_tenant_id(tenant_id: str | None) -> str | None:
+    if tenant_id is not None:
+        return tenant_id
+    try:
+        from core.tenant_context import resolve_tenant_id
+
+        return resolve_tenant_id()
+    except Exception:
+        return None
+
+
+def resolve_momentum_hold_mode(cfg: dict | None, tenant_id: str | None = None) -> str | None:
+    """``tenant_mode_override`` > ``tenant_modes[tenant]`` > ``default_mode``.
+
+    ``None`` means the block is absent or blank, so the caller keeps
+    ``hold_override_by_mode.MOMENTUM``. A present ``tenant_modes`` that is not
+    a dict is ``block`` for every tenant. Keys match case-insensitively.
+    """
+    block = (cfg or {}).get("momentum_hold_override")
+    if not isinstance(block, dict):
+        return None
+    if "tenant_mode_override" in block:
+        chosen = _momentum_hold_literal(block.get("tenant_mode_override"))
+        if chosen is not None:
+            return chosen
+    if "tenant_modes" in block and block.get("tenant_modes") is not None:
+        modes = block.get("tenant_modes")
+        if not isinstance(modes, dict):
+            return "block"
+        tid = str(_momentum_tenant_id(tenant_id) or "").strip().lower()
+        if tid:
+            for key, value in modes.items():
+                if str(key).strip().lower() == tid:
+                    chosen = _momentum_hold_literal(value)
+                    if chosen is not None:
+                        return chosen
+                    break
+    if "default_mode" in block:
+        chosen = _momentum_hold_literal(block.get("default_mode"))
+        if chosen is not None:
+            return chosen
+    return None
+
 
 def is_sensor_source(source: str | None) -> bool:
     s = (source or "").lower()
@@ -36,9 +97,17 @@ def is_sensor_source(source: str | None) -> bool:
     return "entry_sensor" in s or s.startswith("vol_spike")
 
 
-def hold_override_mode(trading_mode: str, cfg: dict | None = None) -> str:
+def hold_override_mode(
+    trading_mode: str,
+    cfg: dict | None = None,
+    tenant_id: str | None = None,
+) -> str:
     cfg = cfg or {}
     mode_u = (trading_mode or "").strip().upper()
+    if mode_u == MODE_MOMENTUM:
+        resolved = resolve_momentum_hold_mode(cfg, tenant_id)
+        if resolved is not None:
+            return resolved
     # No resolved trading_mode (regime off / not yet set): keep pre-guard behavior
     # so HOLD→sensor BUY still works until allocator sets GRID|HYBRID|MOMENTUM.
     if not mode_u:
@@ -134,6 +203,7 @@ def should_block_hold_override(
     trading_mode: str,
     cfg: dict | None = None,
     tech_already_buy: bool = False,
+    tenant_id: str | None = None,
 ) -> tuple[bool, str]:
     """
     Returns (block, reason).
@@ -141,7 +211,7 @@ def should_block_hold_override(
     """
     if tech_already_buy or not tech_is_hold:
         return False, ""
-    mode = hold_override_mode(trading_mode, cfg)
+    mode = hold_override_mode(trading_mode, cfg, tenant_id=tenant_id)
     if mode in ("legacy", "allow", "off"):
         if mode == "off":
             return True, "hold_override=off (sensor disabled for mode)"
@@ -164,6 +234,7 @@ def apply_sensor_hold_policy(
     cfg: dict | None,
     sensor_action: str,
     tech_already_buy: bool,
+    tenant_id: str | None = None,
 ) -> tuple[str | None, str]:
     """
     If sensor should not produce executable buy from HOLD, return (None, reason).
@@ -177,7 +248,90 @@ def apply_sensor_hold_policy(
         trading_mode=trading_mode,
         cfg=cfg,
         tech_already_buy=tech_already_buy or is_buy(tn),
+        tenant_id=tenant_id,
     )
     if block:
         return None, reason
     return sensor_action, ""
+
+
+def format_sensor_hold_line(
+    *,
+    kind: str,
+    symbol: str,
+    tenant: str,
+    trading_mode: str,
+    hold_override: str,
+    tech: str,
+    spike: float | None,
+    would_usdt: float | None = None,
+) -> str:
+    """One structured line. ``kind`` is ``sensor_hold_block`` or ``sensor_hold_would_buy``."""
+    try:
+        spike_s = "?" if spike is None else f"{float(spike):.4g}"
+    except (TypeError, ValueError):
+        spike_s = "?"
+    line = (
+        f"{kind} symbol={symbol or '?'} tenant={tenant or '?'} "
+        f"trading_mode={trading_mode or '?'} hold_override={hold_override or '?'} "
+        f"tech={tech or '?'} spike={spike_s}"
+    )
+    if would_usdt is not None:
+        try:
+            line += f" would_usdt={float(would_usdt):.2f}"
+        except (TypeError, ValueError):
+            pass
+    return line
+
+
+def note_sensor_hold_drop(
+    *,
+    symbol: str,
+    tenant: str,
+    trading_mode: str,
+    hold_override: str,
+    tech: str,
+    spike: float | None,
+    would_usdt: float | None = None,
+) -> str:
+    """One INFO line and one bounded obs row. Never raises. Never places an order."""
+    mode = str(hold_override or "").strip().lower()
+    kind = "sensor_hold_would_buy" if mode == "shadow" else "sensor_hold_block"
+    try:
+        line = format_sensor_hold_line(
+            kind=kind,
+            symbol=symbol,
+            tenant=tenant,
+            trading_mode=trading_mode,
+            hold_override=mode or hold_override,
+            tech=tech,
+            spike=spike,
+            would_usdt=would_usdt,
+        )
+    except Exception:
+        return ""
+    try:
+        from logger import log
+
+        log(line, "INFO")
+    except Exception:
+        pass
+    try:
+        from services.observe_streams import mirror_record
+
+        mirror_record(
+            OBS_SENSOR_HOLD,
+            {
+                "kind": kind,
+                "symbol": symbol,
+                "tenant_id": tenant,
+                "trading_mode": trading_mode,
+                "hold_override": mode,
+                "tech": tech,
+                "spike": None if spike is None else float(spike),
+                "would_usdt": would_usdt,
+            },
+        )
+    except Exception:
+        pass
+    return line

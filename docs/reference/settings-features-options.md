@@ -120,6 +120,22 @@ Mongo override risk: the tenant body is deep-merged over `config.json`. A body t
 
 Known gap (follow-up, not in #842): if `relvol_shadow_config` raises, `services/gainer_signal/bot_http.py::_relvol_cfg` falls back to the raw block (`mode: "trade"`) without the tenant mode.
 
+## Per-tenant MOMENTUM sensor hold (`entry_sensor_15m.momentum_hold_override`, #851)
+
+`hold_override_by_mode.MOMENTUM` remains `block`. `resolve_momentum_hold_mode` (`strategies/sensor_entry_policy.py`) returns none when `momentum_hold_override` is absent or blank, and `hold_override_mode` then uses that remaining value. The new block applies only when the resolved trading mode is MOMENTUM. The tenant id is the caller argument, or `core.tenant_context.resolve_tenant_id()` when the caller passes none.
+
+| key | committed | meaning |
+| --- | --- | --- |
+| `entry_sensor_15m.momentum_hold_override.default_mode` | `shadow` | `block`, `shadow`, or `allow_with_conditions` for every tenant that is not listed. A value outside those three literals is `block`. A blank or null value falls through. |
+| `entry_sensor_15m.momentum_hold_override.tenant_modes` | `{}` | Tenant id → the same three literals. Keys match case-insensitively. A present `tenant_modes` that is not a dict is `block` for every tenant. A blank tenant value falls through to `default_mode`. |
+| `entry_sensor_15m.momentum_hold_override.tenant_mode_override` | absent | Not committed. Set on a tenant body to force that tenant. Same value rules. Wins over `tenant_modes`. |
+
+Order: `tenant_mode_override` > `tenant_modes[<tenant>]` > `default_mode`. `shadow` writes one `sensor_hold_would_buy` INFO line and one `obs_sensor_hold` row (`services/observe_streams.mirror_record`) and places no order. `allow_with_conditions` sizes through `resolve_sensor_usdt` and `size_hint_by_mode.MOMENTUM` (committed default 0.30, max 0.35, absolute cap `max_usdt_absolute`). `block` writes `sensor_hold_block` and places no order. A log or obs failure is swallowed. The buy path does not raise.
+
+Committed `shadow` for both tenants follows the KLTB-17 addendum (`auswertungen/kltb17_sensor_hold/addendum.md`). The walk-forward did not meet plan criteria 1–6 together with a point-in-time market cap, a market-block tape, and 15m history from 2026-08-01. Report: `docs/backtests/2026-12-09-kltb17-sensor-hold.md`.
+
+Mongo: a tenant body that replaces `entry_sensor_15m` and omits this block falls back to `hold_override_by_mode.MOMENTUM` = `block`. This change writes no tenant body.
+
 ## Regenerating
 
 ```bash

@@ -1963,6 +1963,10 @@
       "MOMENTUM": "block",
       "DEFENSIVE": "off"
     },
+    "momentum_hold_override": {
+      "default_mode": "shadow",
+      "tenant_modes": {}
+    },
     "size_hint_by_mode": {
       "GRID": {
         "stable": 0.22,
