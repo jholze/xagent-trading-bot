@@ -19,12 +19,12 @@ Polling each tenant was rejected on purpose. The loop docstring names three haza
 | mode | poll | who can get a spike job | book reads on the loop thread |
 |---|---|---|---|
 | `off` | today's `_poll_once` inside the default tenant only | today's path | today's path |
-| `shadow` | one tenant-free pass over the shared list | default is enqueued; every other active cycle tenant is logged only | none |
+| `shadow` | today's default-tenant poll, plus one tenant-free pass that only logs | nobody; the log names every active cycle tenant | none |
 | `on` | one tenant-free pass over the shared list | `enqueue_entry_15m_eval` for every active cycle tenant | none |
 
 `off` is today's behaviour. Rev 0 commits `shadow`. The replay in `auswertungen/kltb18_shared_watchlist/report.md` (window start 2026-12-02 UTC) raised the watched-trigger share from 0.0 % (0/135) to 29.6 % (40/135). The plan.md fee walk-forward was not run, so this revision does not set `on`. Rollback is `mode=off` plus revert of the merge SHA.
 
-The list is ranked from the shared Gate ticker pool by config only: `seed_sources`, `rank_by` (`relative_strength`, `quote_volume_24h`, or `blended`), `max_watched_coins`, and the existing `gainer_universe.min_volume_usdt_24h` unless `shared_watchlist.min_quote_volume_24h_usdt` is set. No coin names and no rank limits in the seeder. `min_poll_gap_sec_per_coin` and `shadow_price_fetch_*` stay the poll budgets.
+The list is ranked from the shared Gate ticker pool by config only: `seed_sources`, `rank_by` (`relative_strength`, `quote_volume_24h`, or `blended`), `max_watched_coins`, and the existing `gainer_universe.min_volume_usdt_24h` unless `shared_watchlist.min_quote_volume_24h_usdt` is set. No coin names and no rank limits in the seeder. `min_poll_gap_sec_per_coin` and `shadow_price_fetch_*` stay the poll budgets. The shadow candle pass also stops at `shared_watchlist.ohlcv_max_per_cycle` and `ohlcv_budget_sec` (Rev 2).
 
 An open position skips that tenant inside the eval worker. It does not `clear_watch`. A filled buy does not `clear_watch` while this mode is `shadow` or `on`. Webhook rows already on the list stay until TTL; the seed only fills free slots.
 
@@ -36,7 +36,7 @@ KLTB-17 (hold policy) is a separate branch. This diff does not edit `decision_en
 
 AC1. The ranker and seeder do not read positions or enter a tenant context. Test: `test_builder_does_not_touch_books_or_tenant_context`.
 
-AC2. `mode=off` still polls only the default tenant through `_poll_once`. Tests: `test_mode_off_polls_only_default`, and the existing M-i / NR1 tests pinned to `off`.
+AC2. `mode=off` still polls only the default tenant through `_poll_once`. The same binding holds for `shadow`, the committed mode. Tests: `test_mode_off_polls_only_default`, and M-i / NR1 / the loop-start test parametrized over `off` and `shadow`.
 
 AC3. One spike in `on` enqueues every active cycle tenant, and the enqueue does not bind books. Test: `test_fanout_reaches_every_tenant_without_binding_books`.
 
@@ -61,3 +61,9 @@ AC8. For the same inputs, shadow and off produce the same enqueue calls and the 
 `test_shadow_enqueues_default_only` asserted the Rev 0 behaviour (shadow enqueues the default tenant). That assertion is replaced because B1 forbids any enqueue from shadow. `test_shared_loop_on_a_fresh_thread_does_not_bind` now pins mode `on`, which is the path that must not enter `tenant_cycle_context`.
 
 K2 was run after addendum `14728c8`. The imported criteria function returned pass false for henry and for default. `on` stays uncommitted. Numbers: `docs/evidence/852.md`.
+
+## Rev 2 (2026-12-17) — shadow candle budget
+
+Opus review B1. The shadow pass runs on the legacy sensor thread after `_run_legacy_poll` and before the interval wait. It was fetching 15m candles for every ranked symbol. Each cycle now fetches at most `shared_watchlist.ohlcv_max_per_cycle` symbols and starts no further fetch once `ohlcv_budget_sec` is spent. Both values come from config. Missing or invalid values fetch nothing. A symbol whose candles the legacy poll already requested in that cycle is skipped. A cursor walks the remaining symbols on the next cycle so the cap does not stay on the head of the list. Committed values match `shadow_price_fetch_max_per_poll` and `shadow_price_fetch_budget_s`. One in-flight fetch can finish after the deadline. `on` is unchanged and stays uncommitted.
+
+AC9. A shadow cycle's candle calls stay within `ohlcv_max_per_cycle`, stop when `ohlcv_budget_sec` is spent, and do not repeat a symbol the legacy poll fetched this cycle. Tests: `test_shadow_ohlcv_respects_symbol_budget_and_skips_legacy`, `test_shadow_ohlcv_stops_at_time_budget`.

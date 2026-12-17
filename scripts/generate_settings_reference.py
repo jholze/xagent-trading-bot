@@ -41,7 +41,7 @@ EFFECTS: dict[str, str] = {
     "observability.telegram_explanations.verbosity": "verbose | short explanation style.",
     "multi_tenant": "Tenant routing / overlays (structure depends on deploy).",
     "rule_switches": "Per-tenant feature rule switches (see specs/tenant-rule-switches).",
-    "entry_sensor_15m": "15m volume sensor. shared_watchlist.mode is off, shadow (log only), or on.",
+    "entry_sensor_15m": "15m volume sensor. shared_watchlist.mode is off, shadow (log only; candle fetches capped), or on.",
 }
 
 FEATURE_SECTIONS = [
@@ -181,8 +181,9 @@ def main() -> None:
         "- `volatile_altcoin.*` / `stable_altcoin.*` / `mid_cap_defaults.*` — profile overlays.\n"
         "- `rule_switches` — tenant feature switches.\n"
         "- `entry_sensor_15m.shared_watchlist` — off and shadow keep the default-tenant poll; "
-        "shadow only logs the shared list; on polls it and enqueues every cycle tenant "
-        "(docs/concepts/shared-sensor-watchlist.md).\n"
+        "shadow only logs the shared list and caps its 15m candle fetches with "
+        "`ohlcv_max_per_cycle` and `ohlcv_budget_sec`; on polls it and enqueues every "
+        "cycle tenant (docs/concepts/shared-sensor-watchlist.md).\n"
         "- `observability.*` — digests, explanations, telemetry.\n"
     )
     OUT.parent.mkdir(parents=True, exist_ok=True)

@@ -124,8 +124,11 @@ def _keep_shared_watch(cfg: dict) -> bool:
         sensor = base.get("entry_sensor_15m") if isinstance(base, dict) else None
         if isinstance(sensor, dict):
             return shared_watch_keeps_global_list(sensor)
-    except Exception:
-        pass
+    except Exception as exc:
+        log(
+            f"15m shared watch keep check failed, using job config: {exc}",
+            "WARNING",
+        )
     return shared_watch_keeps_global_list(cfg)
 
 

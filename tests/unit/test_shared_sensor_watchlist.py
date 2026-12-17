@@ -14,6 +14,7 @@ from services.eval_queue_runtime import enqueue_eval_for_watchers
 from services.shared_sensor_watchlist import (
     rank_shared_candidates,
     seed_ranked_rows,
+    shared_shadow_ohlcv_budget,
     shared_watchlist_mode,
 )
 from strategies import watch_15m_state
@@ -37,6 +38,8 @@ def _sensor_cfg(mode: str, *, max_coins: int = 3) -> dict:
             "seed_sources": ["relative_strength", "quote_volume_24h"],
             "rank_by": "relative_strength",
             "entry_timeframe": "4h",
+            "ohlcv_max_per_cycle": 8,
+            "ohlcv_budget_sec": 30,
         },
     }
 
@@ -66,7 +69,27 @@ def test_committed_config_ships_shadow():
     from pathlib import Path
 
     raw = json.loads((Path(__file__).resolve().parents[2] / "config.json").read_text())
-    assert raw["entry_sensor_15m"]["shared_watchlist"]["mode"] == "shadow"
+    sensor = raw["entry_sensor_15m"]
+    section = sensor["shared_watchlist"]
+    assert section["mode"] == "shadow"
+    # Same rate-limit budget as the off-watch price fetch. Not a looser cap.
+    assert section["ohlcv_max_per_cycle"] == sensor["shadow_price_fetch_max_per_poll"]
+    assert section["ohlcv_budget_sec"] == sensor["shadow_price_fetch_budget_s"]
+
+
+def test_shadow_ohlcv_budget_rejects_missing_or_invalid():
+    assert shared_shadow_ohlcv_budget({}) is None
+    assert shared_shadow_ohlcv_budget({"shared_watchlist": {"mode": "shadow"}}) is None
+    assert shared_shadow_ohlcv_budget(
+        {"shared_watchlist": {"ohlcv_max_per_cycle": 0, "ohlcv_budget_sec": 5}}
+    ) is None
+    assert shared_shadow_ohlcv_budget(
+        {"shared_watchlist": {"ohlcv_max_per_cycle": True, "ohlcv_budget_sec": 5}}
+    ) is None
+    parsed = shared_shadow_ohlcv_budget(
+        {"shared_watchlist": {"ohlcv_max_per_cycle": 5, "ohlcv_budget_sec": 5}}
+    )
+    assert parsed == {"ohlcv_max_per_cycle": 5, "ohlcv_budget_sec": 5.0}
 
 
 def test_builder_does_not_touch_books_or_tenant_context(monkeypatch, tmp_path):
@@ -377,6 +400,114 @@ def test_shadow_matches_off_enqueue_and_watch(monkeypatch, tmp_path):
         collection == "obs_shared_watch_shadow" and record.get("symbol") == "CCC/USDT"
         for collection, record in obs
     )
+
+
+def _shadow_market(fetches: list[str], *, clock: dict | None = None):
+    class _Market:
+        def fetch_ohlcv(self, symbol, timeframe, limit):
+            fetches.append(symbol)
+            if clock is not None:
+                clock["t"] += clock["step"]
+            return object()
+
+        def compute_15m_sensor_metrics(self, *_a, **_k):
+            return {}
+
+    return _Market()
+
+
+def test_shadow_ohlcv_respects_symbol_budget_and_skips_legacy(monkeypatch, tmp_path):
+    """One cycle fetches at most ohlcv_max_per_cycle, and not a legacy symbol."""
+    from services import entry_sensor_loop
+
+    _isolate_watch(monkeypatch, tmp_path)
+    entry_sensor_loop.reset_poll_state_for_tests()
+    symbols = [f"S{index}/USDT" for index in range(4)]
+    cfg = _sensor_cfg("shadow", max_coins=4)
+    cfg["shared_watchlist"]["ohlcv_max_per_cycle"] = 2
+    fetches: list[str] = []
+    entry_sensor_loop._legacy_ohlcv_symbols.add(symbols[0])
+    monkeypatch.setattr(
+        "services.shared_sensor_watchlist.load_rank_rows",
+        lambda *_a, **_k: [
+            {"symbol": symbol, "quote_volume_24h": 1_000_000, "relative_strength": 10 - index}
+            for index, symbol in enumerate(symbols)
+        ],
+    )
+    monkeypatch.setattr(
+        entry_sensor_loop,
+        "get_gate_prices_batch",
+        lambda rows: {symbol: 1.0 for symbol in rows},
+    )
+    monkeypatch.setattr(entry_sensor_loop, "get_bot_config", lambda: MagicMock(raw={}))
+    orch = MagicMock()
+    orch.market = _shadow_market(fetches)
+    entry_sensor_loop._observe_shared_shadow(orch, cfg)
+    assert fetches == symbols[1:3]
+    fetches.clear()
+    entry_sensor_loop._observe_shared_shadow(orch, cfg)
+    assert fetches == [symbols[3], symbols[1]]
+
+
+def test_shadow_ohlcv_stops_at_time_budget(monkeypatch, tmp_path):
+    """A slow candle stops the rest of the cycle once ohlcv_budget_sec is spent."""
+    from services import entry_sensor_loop
+
+    _isolate_watch(monkeypatch, tmp_path)
+    entry_sensor_loop.reset_poll_state_for_tests()
+    symbols = [f"T{index}/USDT" for index in range(3)]
+    cfg = _sensor_cfg("shadow", max_coins=3)
+    cfg["shared_watchlist"]["ohlcv_max_per_cycle"] = 3
+    cfg["shared_watchlist"]["ohlcv_budget_sec"] = 5
+    clock = {"t": 1_000.0, "step": 10.0}
+    fetches: list[str] = []
+    monkeypatch.setattr(entry_sensor_loop.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(
+        "services.shared_sensor_watchlist.load_rank_rows",
+        lambda *_a, **_k: [
+            {"symbol": symbol, "quote_volume_24h": 1_000_000, "relative_strength": 3 - index}
+            for index, symbol in enumerate(symbols)
+        ],
+    )
+    monkeypatch.setattr(
+        entry_sensor_loop,
+        "get_gate_prices_batch",
+        lambda rows: {symbol: 1.0 for symbol in rows},
+    )
+    monkeypatch.setattr(entry_sensor_loop, "get_bot_config", lambda: MagicMock(raw={}))
+    orch = MagicMock()
+    orch.market = _shadow_market(fetches, clock=clock)
+    entry_sensor_loop._observe_shared_shadow(orch, cfg)
+    assert fetches == [symbols[0]]
+
+
+def test_shadow_ohlcv_skipped_when_budget_missing(monkeypatch, tmp_path):
+    from services import entry_sensor_loop
+
+    _isolate_watch(monkeypatch, tmp_path)
+    entry_sensor_loop.reset_poll_state_for_tests()
+    cfg = _sensor_cfg("shadow")
+    cfg["shared_watchlist"].pop("ohlcv_max_per_cycle")
+    cfg["shared_watchlist"].pop("ohlcv_budget_sec")
+    fetches: list[str] = []
+    logs: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "services.shared_sensor_watchlist.load_rank_rows",
+        lambda *_a, **_k: [
+            {"symbol": "CCC/USDT", "quote_volume_24h": 1_000_000, "relative_strength": 1},
+        ],
+    )
+    monkeypatch.setattr(
+        entry_sensor_loop,
+        "log",
+        lambda message, level="INFO": logs.append((level, str(message))),
+    )
+    monkeypatch.setattr(entry_sensor_loop, "get_bot_config", lambda: MagicMock(raw={}))
+    orch = MagicMock()
+    orch.market = _shadow_market(fetches)
+    entry_sensor_loop._observe_shared_shadow(orch, cfg)
+    assert fetches == []
+    assert any(level == "WARNING" and "ohlcv skipped" in message for level, message in logs)
 
 
 def test_mode_off_polls_only_default(monkeypatch):

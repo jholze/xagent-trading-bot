@@ -2000,7 +2000,9 @@
       "rank_by": "relative_strength",
       "entry_timeframe": "4h",
       "mover_min_change_pct": 15,
-      "mover_lookback_days": 7
+      "mover_lookback_days": 7,
+      "ohlcv_max_per_cycle": 5,
+      "ohlcv_budget_sec": 5
     }
   },
   "regime_detector": {

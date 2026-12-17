@@ -46,6 +46,42 @@ def shared_watchlist_mode(sensor_cfg: dict | None) -> str:
     return str(shared_watchlist_section(sensor_cfg)["mode"])
 
 
+def shared_shadow_ohlcv_budget(sensor_cfg: dict | None) -> dict[str, float | int] | None:
+    """Per-cycle cap for the shadow candle pass.
+
+    Both keys live under ``shared_watchlist``. Missing, non-positive, or
+    non-numeric values mean no candle fetch. No numeric fallback is applied.
+    """
+    raw: dict = {}
+    if isinstance(sensor_cfg, dict):
+        section = sensor_cfg.get("shared_watchlist")
+        if isinstance(section, dict):
+            raw = section
+    max_raw = raw.get("ohlcv_max_per_cycle")
+    budget_raw = raw.get("ohlcv_budget_sec")
+    if "ohlcv_max_per_cycle" not in raw or "ohlcv_budget_sec" not in raw:
+        return None
+    if isinstance(max_raw, bool) or isinstance(budget_raw, bool):
+        return None
+    try:
+        max_n = float(max_raw)
+        budget_s = float(budget_raw)
+    except (TypeError, ValueError):
+        return None
+    if max_n <= 0 or budget_s <= 0:
+        return None
+    if max_n != max_n or budget_s != budget_s:
+        return None
+    if max_n == float("inf") or budget_s == float("inf"):
+        return None
+    if abs(max_n - round(max_n)) > 1e-9:
+        return None
+    return {
+        "ohlcv_max_per_cycle": int(round(max_n)),
+        "ohlcv_budget_sec": budget_s,
+    }
+
+
 def shared_watch_keeps_global_list(sensor_cfg: dict | None) -> bool:
     """Only ``on`` keeps the symbol when one tenant holds it.
 

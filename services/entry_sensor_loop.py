@@ -26,6 +26,10 @@ _last_watch_seed_at: float = 0.0
 _last_shadow_seed_at: float = 0.0
 _last_shadow_poll_at: dict[str, float] = {}
 _shadow_ranked: list[dict] = []
+# Symbols whose 15m candles the legacy poll already requested this cycle.
+_legacy_ohlcv_symbols: set[str] = set()
+# Next slice of the shadow list. The per-cycle cap must not freeze on the head.
+_shadow_fetch_cursor = 0
 _WATCH_SEED_INTERVAL_SEC = 600.0
 _OBS_SHARED_WATCH_SHADOW = "obs_shared_watch_shadow"
 
@@ -82,6 +86,7 @@ def _sort_watched_for_poll(watched: list[dict]) -> list[dict]:
 def reset_poll_state_for_tests() -> None:
     """Drop poll timestamps and stop a leftover loop thread (pytest workers)."""
     global _last_watch_seed_at, _last_shadow_seed_at, _loop_thread, _shadow_ranked
+    global _shadow_fetch_cursor
     _stop_event.set()
     thread = _loop_thread
     if thread is not None and thread.is_alive() and thread is not threading.current_thread():
@@ -89,7 +94,9 @@ def reset_poll_state_for_tests() -> None:
     _loop_thread = None
     _last_poll_at.clear()
     _last_shadow_poll_at.clear()
+    _legacy_ohlcv_symbols.clear()
     _shadow_ranked = []
+    _shadow_fetch_cursor = 0
     _last_watch_seed_at = 0.0
     _last_shadow_seed_at = 0.0
     _stop_event.clear()
@@ -340,6 +347,7 @@ def _poll_once(orchestrator) -> None:
                     log(f"15m sensor skip {symbol}: not on {ex}", "INFO")
                 continue
 
+            _legacy_ohlcv_symbols.add(str(symbol))
             df = market_svc.fetch_ohlcv(symbol, "15m", ohlcv_limit)
             metrics = market_svc.compute_15m_sensor_metrics(
                 df,
@@ -521,12 +529,12 @@ def _shadow_rank(cfg: dict, *, force: bool = False) -> list[dict]:
     return list(_shadow_ranked)
 
 
-def _shadow_gap_open(symbol: str, cfg: dict, now: float) -> bool:
+def _shadow_gap_due(symbol: str, cfg: dict, now: float) -> bool:
+    """True when the shadow gap has elapsed. Does not stamp the symbol."""
     gap = _min_poll_gap_sec(cfg)
     last = _last_shadow_poll_at.get(symbol, 0.0)
     if gap > 0 and now - last < gap:
         return False
-    _last_shadow_poll_at[symbol] = now
     return True
 
 
@@ -562,9 +570,14 @@ def _observe_shared_shadow(orchestrator, cfg: dict) -> None:
     """Spike-detect the shared list beside the legacy poll.
 
     Separate from ``watch_15m_state``. No enqueue. No book read.
+    Candle fetches stay inside ``shared_watchlist.ohlcv_max_per_cycle`` and
+    ``ohlcv_budget_sec``. A symbol the legacy poll already fetched this cycle
+    is not fetched again. The cursor walks the rest of the list next cycle.
     """
     from core.tenant_context import current_tenant_context
     from data.cmc_market_cap import passes_market_cap_filter, peek_cached_market_cap_usd
+    from services.shared_sensor_watchlist import shared_shadow_ohlcv_budget
+
     if current_tenant_context() is not None:
         log("15m shared shadow refused: tenant context is set", "ERROR")
         return
@@ -573,6 +586,14 @@ def _observe_shared_shadow(orchestrator, cfg: dict) -> None:
     ranked = _shadow_rank(cfg)
     if not ranked:
         return
+    budget = shared_shadow_ohlcv_budget(cfg)
+    if budget is None:
+        log(
+            "15m shared shadow ohlcv skipped: "
+            "shared_watchlist.ohlcv_max_per_cycle or ohlcv_budget_sec missing or invalid",
+            "WARNING",
+        )
+        return
     symbols = [str(row.get("symbol") or "") for row in ranked if row.get("symbol")]
     gate_only = cfg.get("gate_only", cfg.get("exchange_only", True))
     prices: dict = {}
@@ -580,19 +601,35 @@ def _observe_shared_shadow(orchestrator, cfg: dict) -> None:
         prices = get_gate_prices_batch(symbols) if gate_only else get_prices_batch(symbols)
     try:
         tenants = _cycle_tenant_ids()
-    except Exception:
+    except Exception as exc:
+        log(f"15m shared shadow tenant list failed: {exc}", "WARNING")
         tenants = []
     market_svc = orchestrator.market
     vol_avg_period = int(cfg.get("vol_avg_period", 20))
     ema_period = int(cfg.get("ema_period", 9))
     ohlcv_limit = vol_avg_period + 30
     poll_now = time.monotonic()
-    for symbol in symbols:
-        if not _shadow_gap_open(symbol, cfg, poll_now):
-            continue
-        price = float(prices.get(symbol) or 0)
-        if price <= 0:
-            continue
+    max_n = int(budget["ohlcv_max_per_cycle"])
+    due = [
+        symbol
+        for symbol in symbols
+        if symbol not in _legacy_ohlcv_symbols
+        and _shadow_gap_due(symbol, cfg, poll_now)
+        and float(prices.get(symbol) or 0) > 0
+    ]
+    if not due:
+        return
+    global _shadow_fetch_cursor
+    start = _shadow_fetch_cursor % len(due)
+    ordered = due[start:] + due[:start]
+    deadline = time.monotonic() + float(budget["ohlcv_budget_sec"])
+    fetched = 0
+    for symbol in ordered:
+        now_fetch = time.monotonic()
+        if fetched >= max_n or now_fetch >= deadline:
+            break
+        _last_shadow_poll_at[symbol] = now_fetch
+        fetched += 1
         df = market_svc.fetch_ohlcv(symbol, "15m", ohlcv_limit)
         metrics = market_svc.compute_15m_sensor_metrics(
             df,
@@ -607,6 +644,7 @@ def _observe_shared_shadow(orchestrator, cfg: dict) -> None:
             log(f"15m shared shadow skip {symbol}: {mcap_reason}", "INFO")
             continue
         _note_shared_shadow(symbol, tenants, metrics)
+    _shadow_fetch_cursor = (start + fetched) % len(due)
 
 
 def _poll_shared(orchestrator, cfg: dict) -> None:
@@ -721,6 +759,7 @@ def _run_legacy_poll(orchestrator) -> None:
 
 def _run_sensor_cycle(orchestrator) -> None:
     """One poll. Shadow matches off, then logs the shared list without enqueue."""
+    _legacy_ohlcv_symbols.clear()
     cfg = get_bot_config().entry_sensor_15m_config
     mode = _shared_watchlist_mode(cfg)
     if mode != "on":
