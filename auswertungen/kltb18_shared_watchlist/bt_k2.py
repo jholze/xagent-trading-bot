@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[1]
-K17_DIR = REPO.parent / "kltb17-sensor-hold-policy" / "auswertungen" / "kltb17_sensor_hold"
+K17_DIR = REPO / "auswertungen" / "kltb17_sensor_hold"
 K17_FILE = K17_DIR / "bt_sensor_hold.py"
 PIN = "0b16386257947e1aee5383ab9e15ecac05e376e8"
 DAY = 86400
