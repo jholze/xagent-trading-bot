@@ -1,0 +1,2715 @@
+{
+  "ok": true,
+  "tenant_id": "henry",
+  "symbol": null,
+  "hours": 700.0,
+  "orders": [
+    {
+      "id": "2b2ee4ce7fa8",
+      "display_seq": 23040,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "PUMP/USDT",
+      "timeframe": "1h",
+      "source": "exit_ws",
+      "signal": "SELL_FULL",
+      "exit_source": "trailing_take_profit",
+      "exit_rationale": "TrailTP->SELL_FULL (drop 3.9% from high, trail 3.0%, peak=13.9%, gain=9.4%) peak_at=2026-12-01T05:10:42.285772 peak_epoch_at=2026-11-26T15:27:46.630677 latest_dca= proof=none v3=False first_buy_at=2026-11-26T15:27:43.446014",
+      "tenant_id": "henry",
+      "pnl": 189.00602125342948,
+      "timestamps": {
+        "created": "2026-12-02T00:26:13.890659",
+        "updated": "2026-12-02T00:26:37.943980",
+        "filled": "2026-12-02T00:26:37.944009"
+      },
+      "attempt_id": "2b2ee4ce7fa8",
+      "correlation_id": "cfcd8e31-f254-4043-a344-236051fc5a77",
+      "is_fill": true,
+      "exit_lineage": {
+        "schema": "d-lin-1",
+        "exit_order_id": "2b2ee4ce7fa8",
+        "allocations": [
+          {
+            "schema": "d-lin-1",
+            "linked": true,
+            "reason": null,
+            "entry_allocation_id": "ord:f0a9b1e05ef5",
+            "entry_order_id": "f0a9b1e05ef5",
+            "entry_source": "cmc",
+            "exit_order_id": "2b2ee4ce7fa8",
+            "qty": 798012.0
+          }
+        ],
+        "unlinked": 0
+      },
+      "request": {
+        "price": 0.002885,
+        "amount": 798012.4743468396
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 0.00287923,
+        "amount": 798012.0,
+        "usdt": 2293.06477057848,
+        "filled_qty_gross": 798012.0
+      }
+    },
+    {
+      "id": "0532a6e6ea1b",
+      "display_seq": 22979,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "BCH/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-12-01T03:30:34.633789",
+        "updated": "2026-12-01T03:30:52.785996",
+        "filled": "2026-12-01T03:30:52.786031"
+      },
+      "attempt_id": "0532a6e6ea1b",
+      "correlation_id": "22ce6c10-b44c-40e5-bab9-c446ebedd8e7",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 529.41,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1687.4784375,
+        "size_after_mult": 1687.48,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 216.21,
+        "usdt": 1687.48
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 1.594,
+        "approved_usdt": 1687.48
+      },
+      "execution": {
+        "price": 216.64242000000002,
+        "amount": 7.7736624249304445,
+        "usdt": 1687.48,
+        "filled_qty_gross": 7.789240906743933
+      }
+    },
+    {
+      "id": "bc67b4a9d918",
+      "display_seq": 20837,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "NIGHT/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "bb_upper",
+      "exit_rationale": "TA->HOLD | BB->upper extension (price>=0.0511, RSI=69.5, gain=2.9%)",
+      "tenant_id": "henry",
+      "pnl": 30.97250106451247,
+      "timestamps": {
+        "created": "2026-11-28T10:55:00.060286",
+        "updated": "2026-11-28T10:55:20.770766",
+        "filled": "2026-11-28T10:55:20.770799"
+      },
+      "attempt_id": "bc67b4a9d918",
+      "correlation_id": "0862d5a0-47dc-4ccc-b074-38ff07005c95",
+      "is_fill": true,
+      "exit_lineage": {
+        "schema": "d-lin-1",
+        "exit_order_id": "bc67b4a9d918",
+        "allocations": [
+          {
+            "schema": "d-lin-1",
+            "linked": true,
+            "reason": null,
+            "entry_allocation_id": "ord:f1fb8959cc28",
+            "entry_order_id": "f1fb8959cc28",
+            "entry_source": "gainer_relvol",
+            "exit_order_id": "bc67b4a9d918",
+            "qty": 24288.0
+          }
+        ],
+        "unlinked": 0
+      },
+      "request": {
+        "price": 0.0523,
+        "amount": 24288.932367183534
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 0.052195399999999996,
+        "amount": 24288.0,
+        "usdt": 1265.1864314496,
+        "filled_qty_gross": 24288.0
+      }
+    },
+    {
+      "id": "f0a9b1e05ef5",
+      "display_seq": 20679,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "PUMP/USDT",
+      "timeframe": "1h",
+      "source": "cmc",
+      "signal": "BUY",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-26T15:27:27.683516",
+        "updated": "2026-11-26T15:27:46.630635",
+        "filled": "2026-11-26T15:27:46.630677"
+      },
+      "attempt_id": "f0a9b1e05ef5",
+      "correlation_id": "c1982a9f-7b03-414b-b2a8-697381ad3c0a",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "cmc",
+        "timeframe": "1h",
+        "rsi": 58.231969235819456,
+        "atr": null,
+        "volume_factor": 0.7576159561406998,
+        "rationale": "TA->HOLD | CMC->BUY(84%)",
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": "stable",
+        "size_before_mult": 2104.0621173266586,
+        "size_after_mult": 2104.06,
+        "cap_applied": null,
+        "missing": {
+          "atr": "atr_pct_not_atr",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "text_only"
+        },
+        "extended": {
+          "oracle_state": "NEUTRAL",
+          "atr_pct": 3.532036123168171
+        },
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "vol_multiplier",
+          "atr": "atr_pct_kept_in_extended"
+        }
+      },
+      "request": {
+        "price": 0.0026261,
+        "usdt": 2104.06
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 1.92,
+        "approved_usdt": 2104.06
+      },
+      "execution": {
+        "price": 0.0026313522,
+        "amount": 798012.4743468396,
+        "usdt": 2104.06,
+        "filled_qty_gross": 799611.6977423242
+      }
+    },
+    {
+      "id": "adbc6cd0a7a0",
+      "display_seq": 20678,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "VVV/USDT",
+      "timeframe": "1h",
+      "source": "cmc",
+      "signal": "BUY",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-26T13:33:41.881245",
+        "updated": "2026-11-26T13:33:54.372820",
+        "filled": "2026-11-26T13:33:54.372842"
+      },
+      "attempt_id": "adbc6cd0a7a0",
+      "correlation_id": "2a20889a-0337-4cc4-8ca0-f74844e23998",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "cmc",
+        "timeframe": "1h",
+        "rsi": 62.89445208404162,
+        "atr": null,
+        "volume_factor": 1.2120731182593352,
+        "rationale": "TA->HOLD | CMC->BUY(83%)",
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": "stable",
+        "size_before_mult": 417.23661851442023,
+        "size_after_mult": 417.24,
+        "cap_applied": null,
+        "missing": {
+          "atr": "atr_pct_not_atr",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "text_only"
+        },
+        "extended": {
+          "oracle_state": "NEUTRAL",
+          "atr_pct": 5.2803852259756905
+        },
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "vol_multiplier",
+          "atr": "atr_pct_kept_in_extended"
+        }
+      },
+      "request": {
+        "price": 27.874,
+        "usdt": 417.24
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.821,
+        "approved_usdt": 417.24
+      },
+      "execution": {
+        "price": 27.929748,
+        "amount": 14.90903247676993,
+        "usdt": 417.24,
+        "filled_qty_gross": 14.938910297364659
+      }
+    },
+    {
+      "id": "a387ab7f27ed",
+      "display_seq": 20663,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "ON/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-25T21:39:49.071875",
+        "updated": "2026-11-25T21:39:59.692556",
+        "filled": "2026-11-25T21:39:59.692582"
+      },
+      "attempt_id": "a387ab7f27ed",
+      "correlation_id": "6c62882f-be1e-4cbb-9e00-1287e95926a1",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 1470.73,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 889.4174808362957,
+        "size_after_mult": 889.42,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 0.11003,
+        "usdt": 889.42
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 1.518,
+        "approved_usdt": 889.42
+      },
+      "execution": {
+        "price": 0.11025006,
+        "amount": 8051.162602541895,
+        "usdt": 889.42,
+        "filled_qty_gross": 8067.297196935766
+      }
+    },
+    {
+      "id": "60ac73c234a1",
+      "display_seq": 20545,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "VVV/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "profit_max_lifetime",
+      "exit_rationale": "TA->HOLD | Life->max profit (66h in profit, gain=2.8%) | Life->max profit",
+      "tenant_id": "henry",
+      "pnl": 24.691789036258115,
+      "timestamps": {
+        "created": "2026-11-25T18:18:05.708515",
+        "updated": "2026-11-25T18:18:17.241505",
+        "filled": "2026-11-25T18:18:17.241532"
+      },
+      "attempt_id": "60ac73c234a1",
+      "correlation_id": "51a16777-de04-4f78-8821-82d7bff735c7",
+      "is_fill": true,
+      "request": {
+        "price": 25.96,
+        "amount": 41.33326240435894
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 25.90808,
+        "amount": 41.33,
+        "usdt": 1068.6393845072,
+        "filled_qty_gross": 41.33
+      }
+    },
+    {
+      "id": "606e6bfa12bf",
+      "display_seq": 20512,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "MPLX/USDT",
+      "timeframe": "1h",
+      "source": "age_loss_exit",
+      "signal": "SELL_FULL",
+      "exit_source": "age_loss_exit",
+      "exit_rationale": "age_loss_exit: lot 14.008d old, pnl -32.889%",
+      "tenant_id": "henry",
+      "pnl": -100.01577153432089,
+      "timestamps": {
+        "created": "2026-11-25T15:01:19.438371",
+        "updated": "2026-11-25T15:01:30.369715",
+        "filled": "2026-11-25T15:01:30.369748"
+      },
+      "attempt_id": "606e6bfa12bf",
+      "correlation_id": "a82dab3e-71d9-4866-994e-89a332726b31",
+      "is_fill": true,
+      "request": {
+        "price": 0.04976,
+        "amount": 4068.190227534099
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 0.04966048,
+        "amount": 4068.19,
+        "usdt": 201.6242115949376,
+        "filled_qty_gross": 4068.19
+      }
+    },
+    {
+      "id": "2fa507626e13",
+      "display_seq": 20299,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "UNI/USDT",
+      "timeframe": "1h",
+      "source": "exit_ws",
+      "signal": "SELL_FULL",
+      "exit_source": "trailing_stop",
+      "exit_rationale": "Trail->stop (px 4.759 <= stop 4.88612 [~+2.6% vs entry], drop 10.4%, trail 8.0%, peak 11.5%) peak_at=2026-11-23T15:00:00 peak_epoch_at=2026-11-23T14:41:55.208460 latest_dca= proof=none v3=False first_buy_at=2026-11-23T14:41:53.978273",
+      "tenant_id": "henry",
+      "pnl": -7.545343382929559,
+      "timestamps": {
+        "created": "2026-11-24T11:34:17.599902",
+        "updated": "2026-11-24T11:34:32.067122",
+        "filled": "2026-11-24T11:34:32.067151"
+      },
+      "attempt_id": "2fa507626e13",
+      "correlation_id": "fa843b81-4a83-4024-a0c0-5565b51863d3",
+      "is_fill": true,
+      "exit_lineage": {
+        "schema": "d-lin-1",
+        "exit_order_id": "2fa507626e13",
+        "allocations": [
+          {
+            "schema": "d-lin-1",
+            "linked": true,
+            "reason": null,
+            "entry_allocation_id": "ord:55828f24def5",
+            "entry_order_id": "55828f24def5",
+            "entry_source": "gainer_relvol",
+            "exit_order_id": "2fa507626e13",
+            "qty": 342.55
+          }
+        ],
+        "unlinked": 0
+      },
+      "request": {
+        "price": 4.759,
+        "amount": 342.552828140893
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 4.749482,
+        "amount": 342.55,
+        "usdt": 1623.6811889818002,
+        "filled_qty_gross": 342.55
+      }
+    },
+    {
+      "id": "f0dadcbc0ae2",
+      "display_seq": 20187,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "QNT/USDT",
+      "timeframe": "1h",
+      "source": "cmc",
+      "signal": "BUY",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T17:30:05.457137",
+        "updated": "2026-11-23T17:30:18.098966",
+        "filled": "2026-11-23T17:30:18.098990"
+      },
+      "attempt_id": "f0dadcbc0ae2",
+      "correlation_id": "49339fce-010c-498e-8fbc-db7dd09761c9",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "cmc",
+        "timeframe": "1h",
+        "rsi": 70.30880662557676,
+        "atr": null,
+        "volume_factor": 1.4575774861432647,
+        "rationale": "TA->HOLD | CMC->BUY(85%)",
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": "stable",
+        "size_before_mult": 577.3724071426064,
+        "size_after_mult": 577.37,
+        "cap_applied": null,
+        "missing": {
+          "atr": "atr_pct_not_atr",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "text_only"
+        },
+        "extended": {
+          "oracle_state": "NEUTRAL",
+          "atr_pct": 3.7849650683711653
+        },
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "vol_multiplier",
+          "atr": "atr_pct_kept_in_extended"
+        }
+      },
+      "request": {
+        "price": 162.84,
+        "usdt": 577.37
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.542,
+        "approved_usdt": 577.37
+      },
+      "execution": {
+        "price": 163.16568,
+        "amount": 3.5314734078882273,
+        "usdt": 577.37,
+        "filled_qty_gross": 3.5385505089060394
+      }
+    },
+    {
+      "id": "f54595771143",
+      "display_seq": 20185,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "QNT/USDT",
+      "timeframe": "1h",
+      "source": "cmc",
+      "signal": "BUY",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T16:57:13.165080",
+        "updated": "2026-11-23T16:57:20.817806",
+        "filled": "2026-11-23T16:57:20.817833"
+      },
+      "attempt_id": "f54595771143",
+      "correlation_id": "825fda53-36b8-4164-aa0e-a882bc378ecb",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "cmc",
+        "timeframe": "1h",
+        "rsi": 69.0874491310286,
+        "atr": null,
+        "volume_factor": 1.485516914837349,
+        "rationale": "TA->BUY | CMC->BUY(85%)",
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": "stable",
+        "size_before_mult": 669.2630247512244,
+        "size_after_mult": 669.26,
+        "cap_applied": null,
+        "missing": {
+          "atr": "atr_pct_not_atr",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "text_only"
+        },
+        "extended": {
+          "oracle_state": "NEUTRAL",
+          "atr_pct": 3.971723516005685
+        },
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "vol_multiplier",
+          "atr": "atr_pct_kept_in_extended"
+        }
+      },
+      "request": {
+        "price": 160.68,
+        "usdt": 669.26
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.617,
+        "approved_usdt": 669.26
+      },
+      "execution": {
+        "price": 161.00136,
+        "amount": 4.148545577503197,
+        "usdt": 669.2600000000001,
+        "filled_qty_gross": 4.156859296095387
+      }
+    },
+    {
+      "id": "b62fd08199ef",
+      "display_seq": 20183,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "PAXG/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T16:41:26.661241",
+        "updated": "2026-11-23T16:41:38.326470",
+        "filled": "2026-11-23T16:41:38.326510"
+      },
+      "attempt_id": "b62fd08199ef",
+      "correlation_id": "6548414b-bc34-4c42-b279-4b4a0fc3dda1",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 13.93,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1875.0,
+        "size_after_mult": 1875.0,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 3670.23,
+        "usdt": 1875.0
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.75,
+        "approved_usdt": 1875.0
+      },
+      "execution": {
+        "price": 3677.57046,
+        "amount": 0.5088277764771909,
+        "usdt": 1875.0,
+        "filled_qty_gross": 0.509847471420031
+      }
+    },
+    {
+      "id": "2f88c5edc7b1",
+      "display_seq": 20180,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "SOL/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "bb_upper",
+      "exit_rationale": "TA->HOLD | BB->upper extension (price>=73.6923, RSI=69.6, gain=5.1%)",
+      "tenant_id": "henry",
+      "pnl": 98.73935645171423,
+      "timestamps": {
+        "created": "2026-11-23T16:39:49.038388",
+        "updated": "2026-11-23T16:40:05.268912",
+        "filled": "2026-11-23T16:40:05.268938"
+      },
+      "attempt_id": "2f88c5edc7b1",
+      "correlation_id": "ec55d8c0-fe16-45af-b73e-6320d4a98654",
+      "is_fill": true,
+      "exit_lineage": {
+        "schema": "d-lin-1",
+        "exit_order_id": "2f88c5edc7b1",
+        "allocations": [
+          {
+            "schema": "d-lin-1",
+            "linked": true,
+            "reason": null,
+            "entry_allocation_id": "ord:bff13827b8a5",
+            "entry_order_id": "bff13827b8a5",
+            "entry_source": "gainer_relvol",
+            "exit_order_id": "2f88c5edc7b1",
+            "qty": 28.351
+          }
+        ],
+        "unlinked": 0
+      },
+      "request": {
+        "price": 76.46,
+        "amount": 28.351284727956454
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 76.38354,
+        "amount": 28.351,
+        "usdt": 2161.21864305492,
+        "filled_qty_gross": 28.351
+      }
+    },
+    {
+      "id": "25f1fed0a929",
+      "display_seq": 20161,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "XRP/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T16:33:48.171499",
+        "updated": "2026-11-23T16:33:56.930538",
+        "filled": "2026-11-23T16:33:56.930569"
+      },
+      "attempt_id": "25f1fed0a929",
+      "correlation_id": "c09bd4e6-6484-4bbc-bdf6-d7b8ed79f117",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 121539.16,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1569.1243622352115,
+        "size_after_mult": 1569.12,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 0.9939,
+        "usdt": 1569.12
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.701,
+        "approved_usdt": 1569.12
+      },
+      "execution": {
+        "price": 0.9958878,
+        "amount": 1572.4479805857648,
+        "usdt": 1569.12,
+        "filled_qty_gross": 1575.599178943652
+      }
+    },
+    {
+      "id": "3ca2bc3387a2",
+      "display_seq": 20160,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "INJ/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T16:33:09.145395",
+        "updated": "2026-11-23T16:33:17.787655",
+        "filled": "2026-11-23T16:33:17.787679"
+      },
+      "attempt_id": "3ca2bc3387a2",
+      "correlation_id": "cbfb61c1-ea4b-41b6-ad54-b660f7786aae",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 18.66,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1327.423234167246,
+        "size_after_mult": 1327.42,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 6.884,
+        "usdt": 1327.42
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.637,
+        "approved_usdt": 1327.42
+      },
+      "execution": {
+        "price": 6.897768,
+        "amount": 192.05707701389784,
+        "usdt": 1327.42,
+        "filled_qty_gross": 192.44196093576937
+      }
+    },
+    {
+      "id": "f1fb8959cc28",
+      "display_seq": 20142,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "NIGHT/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T16:26:29.298974",
+        "updated": "2026-11-23T16:26:37.596125",
+        "filled": "2026-11-23T16:26:37.596155"
+      },
+      "attempt_id": "f1fb8959cc28",
+      "correlation_id": "03c4d88a-7e29-450e-b2b1-96fafe3b47fb",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 12.33,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1234.25028355444,
+        "size_after_mult": 1234.25,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 0.050613,
+        "usdt": 1234.25
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.658,
+        "approved_usdt": 1234.25
+      },
+      "execution": {
+        "price": 0.050714226,
+        "amount": 24288.677894837634,
+        "usdt": 1234.25,
+        "filled_qty_gross": 24337.35260003771
+      }
+    },
+    {
+      "id": "5ce5adaec8cd",
+      "display_seq": 20066,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "DOT/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T15:54:23.620004",
+        "updated": "2026-11-23T15:54:34.387339",
+        "filled": "2026-11-23T15:54:34.387379"
+      },
+      "attempt_id": "5ce5adaec8cd",
+      "correlation_id": "1efd9b1b-04dd-416b-baec-9e6e9ebf899c",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 11.98,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1875.0,
+        "size_after_mult": 1875.0,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 0.7177,
+        "usdt": 1875.0
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.75,
+        "approved_usdt": 1875.0
+      },
+      "execution": {
+        "price": 0.7191354,
+        "amount": 2602.0830013374393,
+        "usdt": 1875.0,
+        "filled_qty_gross": 2607.2975965305004
+      }
+    },
+    {
+      "id": "ed794fe922b3",
+      "display_seq": 20041,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "KAS/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T15:42:41.563468",
+        "updated": "2026-11-23T15:42:51.042172",
+        "filled": "2026-11-23T15:42:51.042196"
+      },
+      "attempt_id": "ed794fe922b3",
+      "correlation_id": "834277c5-3506-42bd-b976-ab7f78f2d238",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 25.12,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1678.74024826212,
+        "size_after_mult": 1678.74,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 0.02836,
+        "usdt": 1678.74
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.75,
+        "approved_usdt": 1678.74
+      },
+      "execution": {
+        "price": 0.02841672,
+        "amount": 58957.631985676046,
+        "usdt": 1678.74,
+        "filled_qty_gross": 59075.783552781606
+      }
+    },
+    {
+      "id": "54b5021ec54d",
+      "display_seq": 19973,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "TAO/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T15:10:43.373146",
+        "updated": "2026-11-23T15:11:01.575790",
+        "filled": "2026-11-23T15:11:01.575819"
+      },
+      "attempt_id": "54b5021ec54d",
+      "correlation_id": "7fee6a57-3c4a-40ce-b8b1-b1a55529de44",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 28.82,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1480.7775138749375,
+        "size_after_mult": 1480.78,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 196.72,
+        "usdt": 1480.78
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.75,
+        "approved_usdt": 1480.78
+      },
+      "execution": {
+        "price": 197.11344,
+        "amount": 7.497299220185087,
+        "usdt": 1480.78,
+        "filled_qty_gross": 7.512323867920929
+      }
+    },
+    {
+      "id": "55828f24def5",
+      "display_seq": 19935,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "UNI/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T14:41:45.922730",
+        "updated": "2026-11-23T14:41:55.208433",
+        "filled": "2026-11-23T14:41:55.208460"
+      },
+      "attempt_id": "55828f24def5",
+      "correlation_id": "806112ff-2a8e-4b17-88ba-5f83866c9b6b",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 1087.49,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1631.2424999999998,
+        "size_after_mult": 1631.24,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 4.743,
+        "usdt": 1631.24
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.75,
+        "approved_usdt": 1631.24
+      },
+      "execution": {
+        "price": 4.752486,
+        "amount": 342.552828140893,
+        "usdt": 1631.24,
+        "filled_qty_gross": 343.2393067544018
+      }
+    },
+    {
+      "id": "bff13827b8a5",
+      "display_seq": 19931,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "SOL/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-23T14:37:48.511353",
+        "updated": "2026-11-23T14:37:58.848431",
+        "filled": "2026-11-23T14:37:58.848453"
+      },
+      "attempt_id": "bff13827b8a5",
+      "correlation_id": "a5f2512c-3383-410e-9d25-881cf97ebc2b",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 13.84,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 2062.5,
+        "size_after_mult": 2062.5,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 72.53,
+        "usdt": 2062.5
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.825,
+        "approved_usdt": 2062.5
+      },
+      "execution": {
+        "price": 72.60252999999999,
+        "amount": 28.351284727956454,
+        "usdt": 2062.5,
+        "filled_qty_gross": 28.408100929816086
+      }
+    },
+    {
+      "id": "96b2690cb799",
+      "display_seq": 19813,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "PEARL/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "rsi_sell",
+      "exit_rationale": "TA->SELL_30 | BB->upper extension (price>=2.2505, RSI=62.4, gain=10.2%) | Trail-exclusive blocked: bb_upper",
+      "tenant_id": "henry",
+      "pnl": 133.5079946461176,
+      "timestamps": {
+        "created": "2026-11-23T10:11:35.752090",
+        "updated": "2026-11-23T10:11:49.825715",
+        "filled": "2026-11-23T10:11:49.825749"
+      },
+      "attempt_id": "96b2690cb799",
+      "correlation_id": "78080109-66a5-4dcc-8f77-dc61038760db",
+      "is_fill": true,
+      "exit_lineage": {
+        "schema": "d-lin-1",
+        "exit_order_id": "96b2690cb799",
+        "allocations": [
+          {
+            "schema": "d-lin-1",
+            "linked": true,
+            "reason": null,
+            "entry_allocation_id": "ord:90477f8fc1ae",
+            "entry_order_id": "90477f8fc1ae",
+            "entry_source": "gainer_relvol",
+            "exit_order_id": "96b2690cb799",
+            "qty": 666.4
+          }
+        ],
+        "unlinked": 0
+      },
+      "request": {
+        "price": 2.2533,
+        "amount": 666.4113229910491
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 2.2487934,
+        "amount": 666.4,
+        "usdt": 1495.59872991648,
+        "filled_qty_gross": 666.4
+      }
+    },
+    {
+      "id": "1fec81e4459e",
+      "display_seq": 19404,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "NIGHT/USDT",
+      "timeframe": "1h",
+      "source": "exit_ws",
+      "signal": "SELL_FULL",
+      "exit_source": "trailing_take_profit",
+      "exit_rationale": "TrailTP->SELL_FULL (drop 3.8% from high, trail 3.0%, peak=13.0%, gain=8.7%) peak_at=2026-11-22T18:55:30.461233 peak_epoch_at=2026-11-18T08:00:53.236325 latest_dca= proof=none v3=False first_buy_at=2026-11-18T08:00:52.003669",
+      "tenant_id": "henry",
+      "pnl": 102.51386257612285,
+      "timestamps": {
+        "created": "2026-11-22T20:26:14.037796",
+        "updated": "2026-11-22T20:26:34.687046",
+        "filled": "2026-11-22T20:26:34.687085"
+      },
+      "attempt_id": "1fec81e4459e",
+      "correlation_id": "5771160b-7af2-4dd5-894b-5df4865c9cba",
+      "is_fill": true,
+      "exit_lineage": {
+        "schema": "d-lin-1",
+        "exit_order_id": "1fec81e4459e",
+        "allocations": [
+          {
+            "schema": "d-lin-1",
+            "linked": true,
+            "reason": null,
+            "entry_allocation_id": "ord:b313d24e8a7a",
+            "entry_order_id": "b313d24e8a7a",
+            "entry_source": "gainer_relvol",
+            "exit_order_id": "1fec81e4459e",
+            "qty": 27921.0
+          }
+        ],
+        "unlinked": 0
+      },
+      "request": {
+        "price": 0.048307,
+        "amount": 27921.2544723459
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 0.048210386,
+        "amount": 27921.0,
+        "usdt": 1343.390023130988,
+        "filled_qty_gross": 27921.0
+      }
+    },
+    {
+      "id": "90477f8fc1ae",
+      "display_seq": 19190,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "PEARL/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-22T11:18:27.907033",
+        "updated": "2026-11-22T11:18:37.179184",
+        "filled": "2026-11-22T11:18:37.179210"
+      },
+      "attempt_id": "90477f8fc1ae",
+      "correlation_id": "696bd141-14e4-4b2b-9fa6-6ef026e4e8af",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 1742.26,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1362.0472256032842,
+        "size_after_mult": 1362.05,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 2.0358,
+        "usdt": 1362.05
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.128,
+        "approved_usdt": 1362.05
+      },
+      "execution": {
+        "price": 2.0398716,
+        "amount": 666.3781681160716,
+        "usdt": 1362.05,
+        "filled_qty_gross": 667.713595306685
+      }
+    },
+    {
+      "id": "4bb53325cdd5",
+      "display_seq": 18948,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "VVV/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-22T02:17:19.304565",
+        "updated": "2026-11-22T02:17:30.484482",
+        "filled": "2026-11-22T02:17:30.484512"
+      },
+      "attempt_id": "4bb53325cdd5",
+      "correlation_id": "e7538f2a-5d0d-41a5-a054-83510c7d3da8",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": 13.3,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1044.0263930075546,
+        "size_after_mult": 1044.03,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null,
+        "provenance": {
+          "volume_factor": "volume_factor"
+        }
+      },
+      "request": {
+        "price": 25.158,
+        "usdt": 1044.03
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.061,
+        "approved_usdt": 1044.03
+      },
+      "execution": {
+        "price": 25.208316,
+        "amount": 41.33326240435894,
+        "usdt": 1044.03,
+        "filled_qty_gross": 41.416094593546035
+      }
+    },
+    {
+      "id": "c454dcecc484",
+      "display_seq": 18730,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "SKYAI/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "bb_upper",
+      "exit_rationale": "TA->HOLD | BB->upper extension (price>=0.0370, RSI=78.8, gain=3.1%)",
+      "tenant_id": "henry",
+      "pnl": 32.97401268864746,
+      "timestamps": {
+        "created": "2026-11-21T14:48:48.418787",
+        "updated": "2026-11-21T14:49:08.720668",
+        "filled": "2026-11-21T14:49:08.720708"
+      },
+      "attempt_id": "c454dcecc484",
+      "correlation_id": "02af7db7-6207-4b4d-8691-d4a280009f24",
+      "is_fill": true,
+      "exit_lineage": {
+        "schema": "d-lin-1",
+        "exit_order_id": "c454dcecc484",
+        "allocations": [
+          {
+            "schema": "d-lin-1",
+            "linked": true,
+            "reason": null,
+            "entry_allocation_id": "ord:1df140df6fc3",
+            "entry_order_id": "1df140df6fc3",
+            "entry_source": "gainer_relvol",
+            "exit_order_id": "c454dcecc484",
+            "qty": 32393.0
+          }
+        ],
+        "unlinked": 0
+      },
+      "request": {
+        "price": 0.0384,
+        "amount": 32393.09137926951
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 0.038323199999999995,
+        "amount": 32393.0,
+        "usdt": 1238.9206107647997,
+        "filled_qty_gross": 32393.0
+      }
+    },
+    {
+      "id": "4254e16745da",
+      "display_seq": 18511,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "QNT/USDT",
+      "timeframe": "1h",
+      "source": "age_loss_exit",
+      "signal": "SELL_FULL",
+      "exit_source": "age_loss_exit",
+      "exit_rationale": "age_loss_exit: lot 14.027d old, pnl -34.552%",
+      "tenant_id": "henry",
+      "pnl": -315.32747980962745,
+      "timestamps": {
+        "created": "2026-11-21T07:04:20.030184",
+        "updated": "2026-11-21T07:04:26.333416",
+        "filled": "2026-11-21T07:04:26.333452"
+      },
+      "attempt_id": "4254e16745da",
+      "correlation_id": "fb5ba9d5-41fb-44e3-9161-dcd56f8e6ec7",
+      "is_fill": true,
+      "request": {
+        "price": 128.76,
+        "amount": 4.604206908459173
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 128.50248,
+        "amount": 4.604,
+        "usdt": 590.44216708416,
+        "filled_qty_gross": 4.604
+      }
+    },
+    {
+      "id": "d3f2132da208",
+      "display_seq": 18503,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "QNT/USDT",
+      "timeframe": "1h",
+      "source": "exit_ws",
+      "signal": "SELL_STOP_PARTIAL",
+      "exit_source": "stop_loss",
+      "exit_rationale": "WS hard stop SELL_STOP_PARTIAL last=130.15 bid=130",
+      "tenant_id": "henry",
+      "pnl": -308.95349245138743,
+      "timestamps": {
+        "created": "2026-11-21T06:39:09.273660",
+        "updated": "2026-11-21T06:39:19.703338",
+        "filled": "2026-11-21T06:39:19.703406"
+      },
+      "attempt_id": "d3f2132da208",
+      "correlation_id": "a2afb43c-f3e7-4fa1-986c-ba7aaa19f02e",
+      "is_fill": true,
+      "request": {
+        "price": 130.15,
+        "amount": 4.604103454229587
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 129.8897,
+        "amount": 4.604,
+        "usdt": 596.8161544424,
+        "filled_qty_gross": 4.604
+      }
+    },
+    {
+      "id": "433edbb48cbe",
+      "display_seq": 16976,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "INJ/USDT",
+      "timeframe": "1h",
+      "source": "age_loss_exit",
+      "signal": "SELL_FULL",
+      "exit_source": "age_loss_exit",
+      "exit_rationale": "age_loss_exit: lot 14.003d old, pnl -15.309%",
+      "tenant_id": "henry",
+      "pnl": -391.1921029431164,
+      "timestamps": {
+        "created": "2026-11-19T11:41:03.787669",
+        "updated": "2026-11-19T11:41:13.459498",
+        "filled": "2026-11-19T11:41:13.459549"
+      },
+      "attempt_id": "433edbb48cbe",
+      "correlation_id": "ab3510f2-687e-4ed2-b030-f4d1e34b2f5a",
+      "is_fill": true,
+      "request": {
+        "price": 7.259,
+        "amount": 291.67858678384863
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 7.2444820000000005,
+        "amount": 291.67,
+        "usdt": 2108.7720688101203,
+        "filled_qty_gross": 291.67
+      }
+    },
+    {
+      "id": "2faa66d93ae7",
+      "display_seq": 16269,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "PEARL/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "bb_upper",
+      "exit_rationale": "TA->HOLD | BB->upper extension (price>=1.9203, RSI=68.5, gain=2.0%)",
+      "tenant_id": "henry",
+      "pnl": 32.91738665753314,
+      "timestamps": {
+        "created": "2026-11-18T16:39:41.312997",
+        "updated": "2026-11-18T16:39:57.231127",
+        "filled": "2026-11-18T16:39:57.231159"
+      },
+      "attempt_id": "2faa66d93ae7",
+      "correlation_id": "23589c4b-b8bf-42c4-94e4-4008a6f07f6b",
+      "is_fill": true,
+      "exit_lineage": {
+        "schema": "d-lin-1",
+        "exit_order_id": "2faa66d93ae7",
+        "allocations": [
+          {
+            "schema": "d-lin-1",
+            "linked": true,
+            "reason": null,
+            "entry_allocation_id": "ord:78b3196ab5ce",
+            "entry_order_id": "78b3196ab5ce",
+            "entry_source": "gainer_relvol",
+            "exit_order_id": "2faa66d93ae7",
+            "qty": 1043.0
+          }
+        ],
+        "unlinked": 0
+      },
+      "request": {
+        "price": 1.9661,
+        "amount": 1043.0331548749775
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 1.9621678,
+        "amount": 1043.0,
+        "usdt": 2042.4479333692002,
+        "filled_qty_gross": 1043.0
+      }
+    },
+    {
+      "id": "b313d24e8a7a",
+      "display_seq": 15886,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "NIGHT/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-18T08:00:45.125798",
+        "updated": "2026-11-18T08:00:53.236291",
+        "filled": "2026-11-18T08:00:53.236325"
+      },
+      "attempt_id": "b313d24e8a7a",
+      "correlation_id": "c53ae223-0b4c-421a-8308-3eeb0978fa57",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": null,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1240.8700007308526,
+        "size_after_mult": 1240.87,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "volume_factor": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null
+      },
+      "request": {
+        "price": 0.044265,
+        "usdt": 1240.87
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.6,
+        "approved_usdt": 1240.87
+      },
+      "execution": {
+        "price": 0.04435353,
+        "amount": 27920.85004282635,
+        "usdt": 1240.87,
+        "filled_qty_gross": 27976.803650126603
+      }
+    },
+    {
+      "id": "78b3196ab5ce",
+      "display_seq": 15881,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "PEARL/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-18T07:54:54.986835",
+        "updated": "2026-11-18T07:55:02.518579",
+        "filled": "2026-11-18T07:55:02.518605"
+      },
+      "attempt_id": "78b3196ab5ce",
+      "correlation_id": "d4b96ded-f23f-404e-b3d3-1503ffe2bf7c",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": null,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 2009.468829939383,
+        "size_after_mult": 2009.47,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "volume_factor": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null
+      },
+      "request": {
+        "price": 1.919,
+        "usdt": 2009.47
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.575,
+        "approved_usdt": 2009.47
+      },
+      "execution": {
+        "price": 1.922838,
+        "amount": 1042.964129063395,
+        "usdt": 2009.4700000000003,
+        "filled_qty_gross": 1045.0542375384719
+      }
+    },
+    {
+      "id": "1df140df6fc3",
+      "display_seq": 15734,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "SKYAI/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-18T02:49:27.340537",
+        "updated": "2026-11-18T02:49:34.123242",
+        "filled": "2026-11-18T02:49:34.123265"
+      },
+      "attempt_id": "1df140df6fc3",
+      "correlation_id": "51a29836-906e-4470-85ab-fc71e4278525",
+      "is_fill": true,
+      "entry_lineage": {
+        "schema": "d-lin-1",
+        "schema_version": 1,
+        "source": "gainer_relvol",
+        "timeframe": "1h",
+        "rsi": null,
+        "atr": null,
+        "volume_factor": null,
+        "rationale": null,
+        "rationale_codes": null,
+        "strategy_profile": null,
+        "volatility_tier": null,
+        "size_before_mult": 1205.9451194741969,
+        "size_after_mult": 1205.95,
+        "cap_applied": null,
+        "missing": {
+          "rsi": "not_supplied",
+          "atr": "not_supplied",
+          "volume_factor": "not_supplied",
+          "rationale": "not_supplied",
+          "cap_applied": "not_supplied",
+          "rationale_codes": "not_supplied"
+        },
+        "extended": {},
+        "entry_order_id": null,
+        "entry_allocation_id": null
+      },
+      "request": {
+        "price": 0.03708,
+        "usdt": 1205.95
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.375,
+        "approved_usdt": 1205.95
+      },
+      "execution": {
+        "price": 0.03715416,
+        "amount": 32393.09137926951,
+        "usdt": 1205.95,
+        "filled_qty_gross": 32458.007394057626
+      }
+    },
+    {
+      "id": "6f0e90267051",
+      "display_seq": 15631,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "PEARL/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "bb_upper",
+      "exit_rationale": "TA->HOLD | BB->upper extension (price>=1.8164, RSI=69.2, gain=3.7%)",
+      "tenant_id": "henry",
+      "pnl": 36.07875578565131,
+      "timestamps": {
+        "created": "2026-11-17T22:39:04.953993",
+        "updated": "2026-11-17T22:39:10.561386",
+        "filled": "2026-11-17T22:39:10.561418"
+      },
+      "attempt_id": "6f0e90267051",
+      "correlation_id": "ce4ba808-3348-4de6-9f32-cf7066cdeb9c",
+      "is_fill": true,
+      "request": {
+        "price": 1.87,
+        "amount": 602.0690258115826
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 1.86626,
+        "amount": 602.0,
+        "usdt": 1121.24154296,
+        "filled_qty_gross": 602.0
+      }
+    },
+    {
+      "id": "d9a07cfb2230",
+      "display_seq": 12756,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "ZEC/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_STOP_FULL",
+      "exit_source": "stop_loss",
+      "exit_rationale": "TA->SELL_STOP_PARTIAL",
+      "tenant_id": "henry",
+      "pnl": -92.28008454579557,
+      "timestamps": {
+        "created": "2026-11-14T13:41:20.966597",
+        "updated": "2026-11-14T13:41:25.353093",
+        "filled": "2026-11-14T13:41:25.353127"
+      },
+      "attempt_id": "d9a07cfb2230",
+      "correlation_id": "18efead1-dd0b-4269-ae60-f0b8d37b70d6",
+      "is_fill": true,
+      "request": {
+        "price": 895.44,
+        "amount": 0.20065766346907937
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 893.64912,
+        "amount": 0.2,
+        "usdt": 178.372364352,
+        "filled_qty_gross": 0.2
+      }
+    },
+    {
+      "id": "e6229cbf87a5",
+      "display_seq": 12752,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "ZEC/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_STOP_PARTIAL",
+      "exit_source": "stop_loss",
+      "exit_rationale": "TA->SELL_STOP_PARTIAL",
+      "tenant_id": "henry",
+      "pnl": -92.07436830990662,
+      "timestamps": {
+        "created": "2026-11-14T13:29:28.989055",
+        "updated": "2026-11-14T13:29:33.753491",
+        "filled": "2026-11-14T13:29:33.753527"
+      },
+      "attempt_id": "e6229cbf87a5",
+      "correlation_id": "2637c633-51da-40bc-8e03-6db08fdd4f43",
+      "is_fill": true,
+      "request": {
+        "price": 894.15,
+        "amount": 0.1998288317345397
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 892.3616999999999,
+        "amount": 0.199,
+        "usdt": 177.2248183434,
+        "filled_qty_gross": 0.199
+      }
+    },
+    {
+      "id": "dc01f4d5640f",
+      "display_seq": 11682,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "ZEC/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_STOP_PARTIAL",
+      "exit_source": "stop_loss",
+      "exit_rationale": "TA->SELL_STOP_PARTIAL",
+      "tenant_id": "henry",
+      "pnl": -182.7494107600532,
+      "timestamps": {
+        "created": "2026-11-13T05:50:45.769955",
+        "updated": "2026-11-13T05:50:50.551843",
+        "filled": "2026-11-13T05:50:50.551880"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 897.68,
+        "amount": 0.3988288317345397
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 895.88464,
+        "amount": 0.398,
+        "usdt": 355.84896254656,
+        "filled_qty_gross": 0.398
+      }
+    },
+    {
+      "id": "54c5d7e804ca",
+      "display_seq": 11678,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "DNA/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "rsi_sell",
+      "exit_rationale": "TA->SELL_20 | BB->upper extension (price>=0.1716, RSI=78.1, gain=15.2%) | Trail-exclusive blocked: bb_upper",
+      "tenant_id": "henry",
+      "pnl": 171.85914350150279,
+      "timestamps": {
+        "created": "2026-11-13T05:48:47.636646",
+        "updated": "2026-11-13T05:48:53.484269",
+        "filled": "2026-11-13T05:48:53.484315"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 0.19536,
+        "amount": 6882.554904398271
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 0.19496928,
+        "amount": 6882.0,
+        "usdt": 1339.09502779008,
+        "filled_qty_gross": 6882.0
+      }
+    },
+    {
+      "id": "bd756ab9452c",
+      "display_seq": 11170,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "PEARL/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_STOP_PARTIAL",
+      "exit_source": "stop_loss",
+      "exit_rationale": "TA->SELL_STOP_PARTIAL",
+      "tenant_id": "henry",
+      "pnl": -395.62921797434876,
+      "timestamps": {
+        "created": "2026-11-12T16:12:29.473916",
+        "updated": "2026-11-12T16:12:35.602868",
+        "filled": "2026-11-12T16:12:35.602895"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 1.15,
+        "amount": 602.0345129057913
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 1.1477,
+        "amount": 602.0,
+        "usdt": 689.5335692,
+        "filled_qty_gross": 602.0
+      }
+    },
+    {
+      "id": "3bca10a28bf7",
+      "display_seq": 9875,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "MPLX/USDT",
+      "timeframe": "1h",
+      "source": "cmc",
+      "signal": "BUY",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-11T14:50:04.909538",
+        "updated": "2026-11-11T14:50:09.156515",
+        "filled": "2026-11-11T14:50:09.156546"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 0.07385,
+        "usdt": 301.64
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 0.693,
+        "approved_usdt": 301.64
+      },
+      "execution": {
+        "price": 0.0739977,
+        "amount": 4068.190227534099,
+        "usdt": 301.64,
+        "filled_qty_gross": 4076.3429133608206
+      }
+    },
+    {
+      "id": "f058964128c7",
+      "display_seq": 9625,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "NIGHT/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "bb_upper",
+      "exit_rationale": "TA->HOLD | BB->upper extension (price>=0.0437, RSI=64.3, gain=2.1%)",
+      "tenant_id": "henry",
+      "pnl": 35.84275269025238,
+      "timestamps": {
+        "created": "2026-11-11T11:05:17.824577",
+        "updated": "2026-11-11T11:05:28.109250",
+        "filled": "2026-11-11T11:05:28.109299"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 0.044085,
+        "amount": 50313.40442951955
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 0.04399683,
+        "amount": 50313.0,
+        "usdt": 2209.18528277442,
+        "filled_qty_gross": 50313.0
+      }
+    },
+    {
+      "id": "9f7f3a7f4342",
+      "display_seq": 8960,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "PEPE/USDT",
+      "timeframe": "1h",
+      "source": "exit_ws",
+      "signal": "SELL_FULL",
+      "exit_source": "trailing_stop",
+      "exit_rationale": "Trail->stop (px 5.248e-06 <= stop 5.2538e-06 [~+0.0% vs entry], drop 6.5%, trail 6.6%, peak 6.8%) peak_at=2026-11-10T16:04:41.646733 peak_epoch_at=2026-11-04T16:14:48.245390 latest_dca= proof=none v3=False first_buy_at=2026-11-04T16:14:47.4",
+      "tenant_id": "henry",
+      "pnl": -6.31352113885805,
+      "timestamps": {
+        "created": "2026-11-10T16:54:29.820034",
+        "updated": "2026-11-10T16:54:37.504885",
+        "filled": "2026-11-10T16:54:37.504924"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 5.248e-6,
+        "amount": 182353895.33761021
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 5.229632000000001e-6,
+        "amount": 182353895.0,
+        "usdt": 951.7364770874069,
+        "filled_qty_gross": 182353895.0
+      }
+    },
+    {
+      "id": "e8a363f30f81",
+      "display_seq": 6730,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "MEGA/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "bb_upper",
+      "exit_rationale": "TA->HOLD | BB->upper extension (price>=0.0516, RSI=67.4, gain=2.1%)",
+      "tenant_id": "henry",
+      "pnl": 26.910891230296784,
+      "timestamps": {
+        "created": "2026-11-08T12:47:25.262070",
+        "updated": "2026-11-08T12:47:26.839754",
+        "filled": "2026-11-08T12:47:26.839789"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 0.05213,
+        "amount": 31742.051968404456
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 0.05202574,
+        "amount": 31742.0,
+        "usdt": 1648.0982370018398,
+        "filled_qty_gross": 31742.0
+      }
+    },
+    {
+      "id": "aeea3d389d8a",
+      "display_seq": 6653,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "PEARL/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-08T11:11:50.367636",
+        "updated": "2026-11-08T11:11:53.799597",
+        "filled": "2026-11-08T11:11:53.799624"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 1.7954,
+        "usdt": 2170.45
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.6,
+        "approved_usdt": 2170.45
+      },
+      "execution": {
+        "price": 1.7989908000000001,
+        "amount": 1204.0690258115826,
+        "usdt": 2170.45,
+        "filled_qty_gross": 1206.481989791165
+      }
+    },
+    {
+      "id": "862f4ffb46cb",
+      "display_seq": 5552,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "MEGA/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-07T19:05:05.157913",
+        "updated": "2026-11-07T19:05:08.317240",
+        "filled": "2026-11-07T19:05:08.317267"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 0.05087,
+        "usdt": 1621.19
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.6,
+        "approved_usdt": 1621.19
+      },
+      "execution": {
+        "price": 0.05097174,
+        "amount": 31742.051968404456,
+        "usdt": 1621.19,
+        "filled_qty_gross": 31805.663294994443
+      }
+    },
+    {
+      "id": "4480269e824a",
+      "display_seq": 4752,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "QNT/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-07T06:25:00.998864",
+        "updated": "2026-11-07T06:25:02.822100",
+        "filled": "2026-11-07T06:25:02.822130"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 195.95,
+        "usdt": 1811.58
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.6,
+        "approved_usdt": 1811.58
+      },
+      "execution": {
+        "price": 196.34189999999998,
+        "amount": 9.208206908459173,
+        "usdt": 1811.58,
+        "filled_qty_gross": 9.226660228917007
+      }
+    },
+    {
+      "id": "f470cd07f01d",
+      "display_seq": 4568,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "ZEC/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-07T03:35:30.192641",
+        "updated": "2026-11-07T03:35:33.662516",
+        "filled": "2026-11-07T03:35:33.662545"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 1347.86,
+        "usdt": 1079.44
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.6,
+        "approved_usdt": 1079.44
+      },
+      "execution": {
+        "price": 1350.5557199999998,
+        "amount": 0.7976576634690794,
+        "usdt": 1079.44,
+        "filled_qty_gross": 0.7992561758207208
+      }
+    },
+    {
+      "id": "0e8a9cfecc08",
+      "display_seq": 4448,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "DNA/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-07T01:02:32.989383",
+        "updated": "2026-11-07T01:02:35.768185",
+        "filled": "2026-11-07T01:02:35.768215"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 0.16893,
+        "usdt": 1167.33
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.6,
+        "approved_usdt": 1167.33
+      },
+      "execution": {
+        "price": 0.16926786,
+        "amount": 6882.554904398271,
+        "usdt": 1167.33,
+        "filled_qty_gross": 6896.347599597466
+      }
+    },
+    {
+      "id": "11127155bb5d",
+      "display_seq": 3448,
+      "status": "filled",
+      "side": "cover",
+      "symbol": "ARB/USDT",
+      "timeframe": "4h",
+      "source": "exit_ws",
+      "signal": "COVER",
+      "exit_source": "time_cap",
+      "exit_rationale": "held 4.0h >= cap 4h",
+      "tenant_id": "henry",
+      "pnl": -16.50986840750716,
+      "timestamps": {
+        "created": "2026-11-06T10:10:38.786922",
+        "updated": "2026-11-06T10:10:41.381231",
+        "filled": "2026-11-06T10:10:41.381256"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 0.16682,
+        "amount": 7531.0
+      },
+      "risk": {
+        "approved": true,
+        "message": "ok",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 0.16715364,
+        "amount": 7531.0,
+        "usdt": 1258.83406284,
+        "filled_qty_gross": 7531.0
+      }
+    },
+    {
+      "id": "26367041dc69",
+      "display_seq": 2969,
+      "status": "filled",
+      "side": "short",
+      "symbol": "ARB/USDT",
+      "timeframe": "4h",
+      "source": "auto",
+      "signal": "SHORT",
+      "tenant_id": "henry",
+      "timestamps": {
+        "created": "2026-11-06T05:08:39.904618",
+        "updated": "2026-11-06T05:08:41.554242",
+        "filled": "2026-11-06T05:08:41.554277"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 0.16597,
+        "amount": 7531.481593058987,
+        "usdt": 1250.0
+      },
+      "risk": {
+        "approved": true,
+        "message": "ok",
+        "code": "",
+        "size_multiplier": 1.0,
+        "approved_usdt": 1250.0
+      },
+      "execution": {
+        "price": 0.16563806,
+        "amount": 7531.0,
+        "usdt": 1247.42022986,
+        "filled_qty_gross": 7531.0
+      }
+    },
+    {
+      "id": "fc2db311bbb7",
+      "display_seq": 1646,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "INJ/USDT",
+      "timeframe": "1h",
+      "source": "cmc",
+      "signal": "BUY",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-05T11:36:40.440504",
+        "updated": "2026-11-05T11:36:42.524814",
+        "filled": "2026-11-05T11:36:42.524839"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 8.537,
+        "usdt": 2500.0
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.6,
+        "approved_usdt": 2500.0
+      },
+      "execution": {
+        "price": 8.554074,
+        "amount": 291.6738854492023,
+        "usdt": 2500.0,
+        "filled_qty_gross": 292.25840225370973
+      }
+    },
+    {
+      "id": "fd03b28619dc",
+      "display_seq": 1504,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "INJ/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "bb_upper",
+      "exit_rationale": "TA->HOLD | BB->upper extension (price>=8.2071, RSI=73.7, gain=2.9%)",
+      "tenant_id": "henry",
+      "pnl": 61.58082794192342,
+      "timestamps": {
+        "created": "2026-11-05T09:30:03.643080",
+        "updated": "2026-11-05T09:30:05.579345",
+        "filled": "2026-11-05T09:30:05.579384"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 8.265,
+        "amount": 311.17470133464633
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 8.248470000000001,
+        "amount": 311.17,
+        "usdt": 2561.5430570802005,
+        "filled_qty_gross": 311.17
+      }
+    },
+    {
+      "id": "6a7c83cc8509",
+      "display_seq": 1401,
+      "status": "filled",
+      "side": "sell",
+      "symbol": "QNT/USDT",
+      "timeframe": "1h",
+      "source": "auto",
+      "signal": "SELL_FULL",
+      "exit_source": "bb_upper",
+      "exit_rationale": "TA->HOLD | BB->upper extension (price>=206.6073, RSI=63.1, gain=2.8%)",
+      "tenant_id": "henry",
+      "pnl": 49.51832597101384,
+      "timestamps": {
+        "created": "2026-11-05T08:07:23.857818",
+        "updated": "2026-11-05T08:07:24.470989",
+        "filled": "2026-11-05T08:07:24.471032"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 208.11,
+        "amount": 10.403150567636725
+      },
+      "risk": {
+        "approved": true,
+        "message": "Sell approved",
+        "code": "",
+        "size_multiplier": 1.0
+      },
+      "execution": {
+        "price": 207.69378,
+        "amount": 10.403150567636725,
+        "usdt": 2156.3483259710138,
+        "filled_qty_gross": 10.403150567636725
+      }
+    },
+    {
+      "id": "8123d20ece3f",
+      "display_seq": 1148,
+      "status": "filled",
+      "side": "buy",
+      "symbol": "NIGHT/USDT",
+      "timeframe": "1h",
+      "source": "gainer_relvol",
+      "signal": "GAINER_RELVOL",
+      "tenant_id": "henry",
+      "pnl": 0.0,
+      "timestamps": {
+        "created": "2026-11-05T04:13:50.495280",
+        "updated": "2026-11-05T04:13:53.401595",
+        "filled": "2026-11-05T04:13:53.401619"
+      },
+      "is_fill": true,
+      "request": {
+        "price": 0.043024,
+        "usdt": 2173.36
+      },
+      "risk": {
+        "approved": true,
+        "message": "Approved",
+        "code": "",
+        "size_multiplier": 2.6,
+        "approved_usdt": 2173.36
+      },
+      "execution": {
+        "price": 0.043110048,
+        "amount": 50313.40442951955,
+        "usdt": 2173.36,
+        "filled_qty_gross": 50414.23289531017
+      }
+    }
+  ],
+  "n": 54,
+  "errors": []
+}

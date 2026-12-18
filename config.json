@@ -131,7 +131,22 @@
       "stop_price_pct": 10.0,
       "time_cap_hours": 16,
       "size_factor": 0.5,
-      "exclude_symbols": ["BTC/USDT", "ETH/USDT", "BNB/USDT", "SOL/USDT"]
+      "exclude_symbols": ["BTC/USDT", "ETH/USDT", "BNB/USDT", "SOL/USDT"],
+      "regime_gate": {
+        "mode": "enforce",
+        "max_score": -0.2,
+        "_doc": "KLTB-5 (#836). Climax_fade OPENS only. enforce: open only when the #835 smoothed oracle score exists, is fresh (rule_switches.oracle_score.stale_after_sec) and is <= max_score; otherwise no open and one climax_fade_regime_gate blocked line per symbol per closed 4h bar. shadow: logs would_block and does not block. off: the score is not read. The mode is off only when the key is absent or the block is missing. A present value that is not off, shadow, or enforce, including null, empty, and false, is enforce. A missing or non-finite max_score does not open in enforce (reason=bad_config). Covers, stops, the time door, thresholds, exclude_symbols and size_factor are not this gate. max_score -0.2 is the lower edge of the neutral bucket."
+      }
+    },
+    "trend_short_shadow": {
+      "enabled": true,
+      "fast_hours": 48,
+      "slow_hours": 480,
+      "timeframe": "4h",
+      "warmup_mult": 3,
+      "round_trip_cost_pct": 0.7,
+      "no_data_retries": 2,
+      "_doc": "KLTB-5 (#836). Observe only, on symbols the orchestrator already scans. Only timeframe 4h is accepted; any other value disables the shadow and logs one WARNING. EMA spans are fast_hours and slow_hours divided by 4 (48/4=12, 480/4=120). Closed bars required = warmup_mult times the slow span. The fetch asks for one extra row and drops the forming candle. A cross counts only when closed bars are at least that warmup. The log line and the obs row include n_bars. A None or empty frame logs trend_short_shadow no_data once per symbol per closed bar, then is fetched again up to no_data_retries times before that bar is cached. A short history on the expected bar is not fetched again that bar. EMA fast crossing below EMA slow logs would_open; crossing above logs would_cover. The row also stores close, both EMAs, the smoothed regime score and round_trip_cost_pct (0.70 percent round trip). Climax exclude_symbols are still logged and tagged excluded. Never calls execute_order and never takes a slot."
     },
     "leverage_default": 2,
     "leverage_cap": 2,
@@ -1948,6 +1963,10 @@
       "MOMENTUM": "block",
       "DEFENSIVE": "off"
     },
+    "momentum_hold_override": {
+      "default_mode": "shadow",
+      "tenant_modes": {}
+    },
     "size_hint_by_mode": {
       "GRID": {
         "stable": 0.22,
@@ -1974,7 +1993,17 @@
     "shadow_exit_hours": 4,
     "shadow_price_fetch_max_per_poll": 5,
     "shadow_price_fetch_budget_s": 5,
-    "shadow_price_fetch_timeout_s": 2
+    "shadow_price_fetch_timeout_s": 2,
+    "shared_watchlist": {
+      "mode": "shadow",
+      "seed_sources": ["relative_strength", "quote_volume_24h"],
+      "rank_by": "relative_strength",
+      "entry_timeframe": "4h",
+      "mover_min_change_pct": 15,
+      "mover_lookback_days": 7,
+      "ohlcv_max_per_cycle": 5,
+      "ohlcv_budget_sec": 5
+    }
   },
   "regime_detector": {
     "enabled": true,
@@ -2214,6 +2243,8 @@
     "max_pct_24h": 40,
     "timeframe": "1h",
     "tenants": ["default", "henry"],
+    "tenant_modes": {"henry": "shadow"},
+    "_doc_tenant_modes": "#842 KLTB-13: per-tenant mode off|shadow|trade. Order: tenant_mode_override (tenant body) > tenant_modes[tenant] > mode. Keys case-insensitive; other values = shadow; non-dict tenant_modes = shadow. See docs/reference/settings-features-options.md. Env GAINER_RELVOL_MODE can only tighten a tenant mode. Evidence: auswertungen/kltb13_relvol_shadow/report.md.",
     "_doc": "RelVol via gainer-signal REST+WS. Bot enforces mode=trade, separate caps, already_open, extension max_pct_24h, fail-closed size. Kill bot: mode=shadow|off. Kill signal svc: GAINER_RELVOL_ENABLED=0 or GAINER_RELVOL_MODE=shadow.",
     "_experiment": "fix/relvol-review-hard-fixes"
   },
@@ -2580,6 +2611,39 @@
     "elig_liq7": {"mode": "shadow"},
     "elig_collapse90": {"mode": "shadow"},
     "elig_chase48": {"mode": "shadow"},
-    "elig_mcap": {"mode": "shadow"}
+    "elig_mcap": {"mode": "shadow"},
+    "oracle_score": {
+      "_doc": "KLTB-7 continuous regime score (#835). Numbers are the design table in issue comment 7185819947 (the values the box backtest used) and live only in this block. Mode is resolved from the in-memory tenant-effective config only (no disk or Mongo read on the buy path). Order: tenant_mode_override if that key is set, else tenant_modes[<tenant_id>], else default_mode. The committed key is default_mode, not mode, so a save-back of the merged config cannot pin an override. Committed default_mode is off. henry is shadow via tenant_modes only — do not write henry's tenant config, and do not change henry's trend_filter (sma_days 3, max_extension_pct 20, max_pump_24h_pct 20). Only the literals off, shadow and enforce are modes; anything else is off. off: the trend filter is unchanged and does no extra I/O. shadow: same decision, one oracle_score_shadow log line and a bounded non-blocking obs_oracle_score_shadow enqueue. enforce: the trend filter uses the score's sma_days and max_extension_pct only; at s>=sma_off_at the SMA condition is skipped (keyword only, never a trend_filter config key) and extension is measured on sma_floor bars; a stale or missing score uses the fixed tenant values (never looser). The fixed decision fetches sma_days+10 bars. The score variant fetches separately; a failed extra fetch only drops the score check. max_pump_24h_pct is not mapped. mcap floor, liquidity floor and the size round-up fraction are computed and logged, not applied. Components read MarketDataClient.fetch_features (no second feature computation, no new Santiment call). A blend spec is the weighted sum of its legs; any missing leg drops the component. Then (value-center)/scale*sign, clipped to [-1,1]. Missing components are dropped and weights renormalised. sentiment is configured on santiment_composite and left missing. EMA alpha = 1 - 0.5^(dt/half_life). A gap longer than max_gap_sec resets to the raw score. A null raw publishes nothing new. The EMA restart state is Redis (market_oracle:score_state, redis_timeout_sec). Mongo history is best-effort on a background thread with serverSelection, socket and connect timeouts each equal to mongo_timeout_ms. The first failed persist logs ERROR, then at most once per persist_error_interval_sec. The oracle pushes whenever oracle_score.ts advances (every successful poll, default 300s). stale_after_sec is the default heartbeat 1800 plus two default polls (600), so it exceeds the real push interval with margin. Mapping is relative to the tenant base, so s=0 reproduces that base for integer sma bases >= 2. sma_days for s<0 is round_half_up(base*(sma_tight_days/base)^min(-s/sma_neg_span, 1)); for 0<=s<sma_off_at it is max(sma_floor, round_half_up(base-(base-1)*min(s/sma_pos_span, 1))); at s>=sma_off_at the SMA condition is off. Lengths use half-up rounding, not banker's rounding. max_extension_pct = base*(1+extension_slope*s). Floors = base*floor_base^(-s*floor_exponent). size round-up fraction = size_round_up_frac*max(s, 0) of min_trade (0 means skip). Stops, leverage cap, drawdown guards, collapse90, oracle size_mult, slot caps and CRASH handling stay fixed.",
+      "default_mode": "off",
+      "tenant_modes": {"henry": "shadow"},
+      "half_life_sec": 21600,
+      "max_gap_sec": 21600,
+      "stale_after_sec": 2400,
+      "history_retain_sec": 2592000,
+      "history_min_interval_sec": 300,
+      "mongo_timeout_ms": 2000,
+      "redis_timeout_sec": 0.5,
+      "persist_error_interval_sec": 300,
+      "components": [
+        {"name": "m24", "weight": 0.25, "scale": 4, "center": 0, "sign": 1, "blend": [{"feature": "btc_ret_24h_pct", "weight": 0.7}, {"feature": "eth_ret_24h_pct", "weight": 0.3}]},
+        {"name": "m4", "feature": "btc_ret_4h_pct", "weight": 0.15, "scale": 2, "center": 0, "sign": 1},
+        {"name": "m1", "feature": "btc_ret_1h_pct", "weight": 0.05, "scale": 1.5, "center": 0, "sign": 1},
+        {"name": "trend", "feature": "btc_trend_4h", "weight": 0.20, "scale": 1, "center": 0, "sign": 1},
+        {"name": "breadth", "feature": "breadth_pct_green", "weight": 0.25, "scale": 0.25, "center": 0.5, "sign": 1},
+        {"name": "funding", "feature": "btc_funding_rate_pct", "weight": 0.05, "scale": 0.04, "center": 0.01, "sign": -1},
+        {"name": "sentiment", "feature": "santiment_composite", "weight": 0.05, "scale": 1, "center": 0, "sign": 1}
+      ],
+      "mapping": {
+        "sma_tight_days": 50,
+        "sma_neg_span": 0.8,
+        "sma_pos_span": 0.6,
+        "sma_floor": 2,
+        "sma_off_at": 0.8,
+        "extension_slope": 0.5,
+        "floor_base": 2,
+        "floor_exponent": 1,
+        "size_round_up_frac": 0.5
+      }
+    }
   }
 }

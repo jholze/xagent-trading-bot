@@ -633,6 +633,12 @@ class BotConfig:
             "memory_flow_only_size_mult": 0.5,
             "memory_size_down_profit_taking": True,
             "memory_profit_taking_size_mult": 0.7,
+            "shared_watchlist": {
+                "mode": "off",
+                "seed_sources": ["relative_strength", "quote_volume_24h"],
+                "rank_by": "relative_strength",
+                "entry_timeframe": "4h",
+            },
         }
         raw = self._raw.get("entry_sensor_15m", {})
         merged = {**defaults, **raw}

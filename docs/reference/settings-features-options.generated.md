@@ -20,7 +20,7 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | Watchlist Quality Engine (WQE) block | `watchlist_quality` | `<dict len=8>` |  |
 | DCA sniper block | `dca_sniper` | `<dict len=54>` |  |
 | Gainer signal block | `gainer_signal` | `<dict len=8>` |  |
-| Shorts block | `shorts` | `<dict len=16>` |  |
+| Shorts block | `shorts` | `<dict len=17>` |  |
 | Sandbox block | `sandbox` | `<dict len=6>` |  |
 | MCP block | `mcp` | `<dict len=6>` |  |
 | Memory/RAG block | `memory` | `<dict len=18>` |  |
@@ -41,12 +41,12 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | `desk` | `<dict len=3>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `dry_run_defaults` | `<dict len=29>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `entry_guard` | `<dict len=9>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
-| `entry_sensor_15m` | `<dict len=36>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
+| `entry_sensor_15m` | `<dict len=38>` | 15m volume sensor. shared_watchlist.mode is off, shadow (log only; candle fetches capped), or on. |
 | `exit_realtime` | `<dict len=13>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_rotation` | `<dict len=3>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_sensor` | `<dict len=8>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `gainer_entry` | `<dict len=10>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
-| `gainer_relvol_shadow` | `<dict len=28>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
+| `gainer_relvol_shadow` | `<dict len=30>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `gainer_signal` | `<dict len=8>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `gainer_universe` | `<dict len=33>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `grid` | `<dict len=18>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
@@ -73,10 +73,10 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | `recovery_hold` | `<dict len=5>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `regime_detector` | `<dict len=7>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `risk` | `<dict len=37>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
-| `rule_switches` | `<dict len=5>` | Per-tenant feature rule switches (see specs/tenant-rule-switches). |
+| `rule_switches` | `<dict len=6>` | Per-tenant feature rule switches (see specs/tenant-rule-switches). |
 | `sandbox` | `<dict len=6>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `sell_policy` | `<dict len=6>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
-| `shorts` | `<dict len=16>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
+| `shorts` | `<dict len=17>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `stable_altcoin` | `<dict len=25>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `stop_loss_pct` | `50.0` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `strategies` | `<list len=6>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
@@ -194,5 +194,6 @@ Discovered **83** command tokens from `notifications/telegram_commands/`. Human 
 - `risk.*` / `costs.*` — money path (Jens for live).
 - `volatile_altcoin.*` / `stable_altcoin.*` / `mid_cap_defaults.*` — profile overlays.
 - `rule_switches` — tenant feature switches.
+- `entry_sensor_15m.shared_watchlist` — off and shadow keep the default-tenant poll; shadow only logs the shared list and caps its 15m candle fetches with `ohlcv_max_per_cycle` and `ohlcv_budget_sec`; on polls it and enqueues every cycle tenant (docs/concepts/shared-sensor-watchlist.md).
 - `observability.*` — digests, explanations, telemetry.
 

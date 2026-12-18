@@ -1,0 +1,1005 @@
+{
+ "plan_sha256": "d9979cb2bb03907ddaffbb658933f36220067c004de92a24166a7826dae56662",
+ "partA": {
+  "n_relvol_buys": 22,
+  "n_relvol_sells_linked": 18,
+  "attribution": "fifo",
+  "open_relvol_lots_at_end": [
+   "BCH/USDT",
+   "DOT/USDT",
+   "INJ/USDT",
+   "KAS/USDT",
+   "ON/USDT",
+   "PAXG/USDT",
+   "TAO/USDT",
+   "XRP/USDT"
+  ],
+  "mark_bar_end_utc": "2026-12-04T08:00:00+00:00",
+  "nav_mit": {
+   "start": 99997.11,
+   "end": 97215.88,
+   "net_usdt": -2781.23,
+   "ret_pct": -2.781,
+   "max_dd_pct": 2.781
+  },
+  "btc_hold": {
+   "ret_pct": -38.228,
+   "net_usdt": -38226.7
+  },
+  "curve": [
+   {
+    "date": "2026-11-04",
+    "nav_mit": 99997.11,
+    "C_ledger": 0.0,
+    "nav_ohne_ledger": 99997.11,
+    "C_brief": 0.0,
+    "nav_ohne_brief": 99997.11
+   },
+   {
+    "date": "2026-11-05",
+    "nav_mit": 99697.47,
+    "C_ledger": -230.95,
+    "nav_ohne_ledger": 99928.42,
+    "C_brief": -232.77,
+    "nav_ohne_brief": 99930.24
+   },
+   {
+    "date": "2026-11-06",
+    "nav_mit": 99776.45,
+    "C_ledger": -233.15,
+    "nav_ohne_ledger": 100009.6,
+    "C_brief": -234.97,
+    "nav_ohne_brief": 100011.42
+   },
+   {
+    "date": "2026-11-07",
+    "nav_mit": 99584.57,
+    "C_ledger": -373.97,
+    "nav_ohne_ledger": 99958.54,
+    "C_brief": -381.22,
+    "nav_ohne_brief": 99965.79
+   },
+   {
+    "date": "2026-11-08",
+    "nav_mit": 99317.43,
+    "C_ledger": -581.51,
+    "nav_ohne_ledger": 99898.94,
+    "C_brief": -593.85,
+    "nav_ohne_brief": 99911.28
+   },
+   {
+    "date": "2026-11-09",
+    "nav_mit": 99453.92,
+    "C_ledger": -564.1,
+    "nav_ohne_ledger": 100018.02,
+    "C_brief": -576.47,
+    "nav_ohne_brief": 100030.39
+   },
+   {
+    "date": "2026-11-10",
+    "nav_mit": 99076.47,
+    "C_ledger": -892.01,
+    "nav_ohne_ledger": 99968.48,
+    "C_brief": -903.89,
+    "nav_ohne_brief": 99980.36
+   },
+   {
+    "date": "2026-11-11",
+    "nav_mit": 98971.26,
+    "C_ledger": -971.13,
+    "nav_ohne_ledger": 99942.39,
+    "C_brief": -987.24,
+    "nav_ohne_brief": 99958.5
+   },
+   {
+    "date": "2026-11-12",
+    "nav_mit": 98430.65,
+    "C_ledger": -1302.21,
+    "nav_ohne_ledger": 99732.86,
+    "C_brief": -1320.0,
+    "nav_ohne_brief": 99750.65
+   },
+   {
+    "date": "2026-11-13",
+    "nav_mit": 98847.11,
+    "C_ledger": -1042.62,
+    "nav_ohne_ledger": 99889.73,
+    "C_brief": -1064.21,
+    "nav_ohne_brief": 99911.32
+   },
+   {
+    "date": "2026-11-14",
+    "nav_mit": 98283.55,
+    "C_ledger": -1210.02,
+    "nav_ohne_ledger": 99493.57,
+    "C_brief": -1232.43,
+    "nav_ohne_brief": 99515.98
+   },
+   {
+    "date": "2026-11-15",
+    "nav_mit": 98620.68,
+    "C_ledger": -970.15,
+    "nav_ohne_ledger": 99590.83,
+    "C_brief": -992.93,
+    "nav_ohne_brief": 99613.61
+   },
+   {
+    "date": "2026-11-16",
+    "nav_mit": 98505.42,
+    "C_ledger": -1057.15,
+    "nav_ohne_ledger": 99562.57,
+    "C_brief": -1079.8,
+    "nav_ohne_brief": 99585.22
+   },
+   {
+    "date": "2026-11-17",
+    "nav_mit": 98790.33,
+    "C_ledger": -874.03,
+    "nav_ohne_ledger": 99664.36,
+    "C_brief": -899.12,
+    "nav_ohne_brief": 99689.45
+   },
+   {
+    "date": "2026-11-18",
+    "nav_mit": 98529.14,
+    "C_ledger": -970.83,
+    "nav_ohne_ledger": 99499.97,
+    "C_brief": -1004.24,
+    "nav_ohne_brief": 99533.38
+   },
+   {
+    "date": "2026-11-19",
+    "nav_mit": 98678.39,
+    "C_ledger": -994.61,
+    "nav_ohne_ledger": 99673.0,
+    "C_brief": -1027.98,
+    "nav_ohne_brief": 99706.37
+   },
+   {
+    "date": "2026-11-20",
+    "nav_mit": 98343.62,
+    "C_ledger": -1334.39,
+    "nav_ohne_ledger": 99678.01,
+    "C_brief": -1367.26,
+    "nav_ohne_brief": 99710.88
+   },
+   {
+    "date": "2026-11-21",
+    "nav_mit": 98593.02,
+    "C_ledger": -1059.61,
+    "nav_ohne_ledger": 99652.63,
+    "C_brief": -1098.92,
+    "nav_ohne_brief": 99691.94
+   },
+   {
+    "date": "2026-11-22",
+    "nav_mit": 98711.05,
+    "C_ledger": -905.0,
+    "nav_ohne_ledger": 99616.05,
+    "C_brief": -949.42,
+    "nav_ohne_brief": 99660.47
+   },
+   {
+    "date": "2026-11-23",
+    "nav_mit": 98216.7,
+    "C_ledger": -1358.41,
+    "nav_ohne_ledger": 99575.11,
+    "C_brief": -1423.67,
+    "nav_ohne_brief": 99640.37
+   },
+   {
+    "date": "2026-11-24",
+    "nav_mit": 97906.36,
+    "C_ledger": -1693.65,
+    "nav_ohne_ledger": 99600.01,
+    "C_brief": -1761.67,
+    "nav_ohne_brief": 99668.03
+   },
+   {
+    "date": "2026-11-25",
+    "nav_mit": 97946.27,
+    "C_ledger": -1566.96,
+    "nav_ohne_ledger": 99513.23,
+    "C_brief": -1638.15,
+    "nav_ohne_brief": 99584.42
+   },
+   {
+    "date": "2026-11-26",
+    "nav_mit": 97959.27,
+    "C_ledger": -1527.61,
+    "nav_ohne_ledger": 99486.88,
+    "C_brief": -1598.85,
+    "nav_ohne_brief": 99558.12
+   },
+   {
+    "date": "2026-11-27",
+    "nav_mit": 97991.82,
+    "C_ledger": -1434.25,
+    "nav_ohne_ledger": 99426.07,
+    "C_brief": -1505.63,
+    "nav_ohne_brief": 99497.45
+   },
+   {
+    "date": "2026-11-28",
+    "nav_mit": 97762.76,
+    "C_ledger": -1604.8,
+    "nav_ohne_ledger": 99367.56,
+    "C_brief": -1678.4,
+    "nav_ohne_brief": 99441.16
+   },
+   {
+    "date": "2026-11-29",
+    "nav_mit": 97675.08,
+    "C_ledger": -1572.89,
+    "nav_ohne_ledger": 99247.97,
+    "C_brief": -1646.53,
+    "nav_ohne_brief": 99321.61
+   },
+   {
+    "date": "2026-11-30",
+    "nav_mit": 97941.73,
+    "C_ledger": -1534.67,
+    "nav_ohne_ledger": 99476.4,
+    "C_brief": -1608.37,
+    "nav_ohne_brief": 99550.1
+   },
+   {
+    "date": "2026-12-01",
+    "nav_mit": 98178.88,
+    "C_ledger": -1492.4,
+    "nav_ohne_ledger": 99671.28,
+    "C_brief": -1567.84,
+    "nav_ohne_brief": 99746.72
+   },
+   {
+    "date": "2026-12-02",
+    "nav_mit": 98188.47,
+    "C_ledger": -1568.91,
+    "nav_ohne_ledger": 99757.38,
+    "C_brief": -1644.24,
+    "nav_ohne_brief": 99832.71
+   },
+   {
+    "date": "2026-12-03",
+    "nav_mit": 97815.58,
+    "C_ledger": -1923.78,
+    "nav_ohne_ledger": 99739.36,
+    "C_brief": -1998.58,
+    "nav_ohne_brief": 99814.16
+   },
+   {
+    "date": "2026-12-04",
+    "nav_mit": 97215.88,
+    "C_ledger": -2324.32,
+    "nav_ohne_ledger": 99540.2,
+    "C_brief": -2398.52,
+    "nav_ohne_brief": 99614.4
+   }
+  ],
+  "nav_ohne_ledger": {
+   "end": 99540.2,
+   "net_usdt": -456.91,
+   "ret_pct": -0.457,
+   "max_dd_pct": 0.77,
+   "C_end": -2324.32,
+   "C_end_without_2026-11-23": -1179.63
+  },
+  "nav_ohne_brief": {
+   "end": 99614.4,
+   "net_usdt": -382.71,
+   "ret_pct": -0.383,
+   "max_dd_pct": 0.709,
+   "C_end": -2398.52,
+   "C_end_without_2026-11-23": -1231.02
+  }
+ },
+ "partA_plan_strict": {
+  "n_relvol_buys": 22,
+  "n_relvol_sells_linked": 7,
+  "attribution": "plan",
+  "open_relvol_lots_at_end": [
+   "BCH/USDT",
+   "DNA/USDT",
+   "DOT/USDT",
+   "INJ/USDT",
+   "KAS/USDT",
+   "MEGA/USDT",
+   "NIGHT/USDT",
+   "ON/USDT",
+   "PAXG/USDT",
+   "PEARL/USDT",
+   "QNT/USDT",
+   "TAO/USDT",
+   "VVV/USDT",
+   "XRP/USDT",
+   "ZEC/USDT"
+  ],
+  "mark_bar_end_utc": "2026-12-04T08:00:00+00:00",
+  "nav_mit": {
+   "start": 99997.11,
+   "end": 97215.88,
+   "net_usdt": -2781.23,
+   "ret_pct": -2.781,
+   "max_dd_pct": 2.781
+  },
+  "btc_hold": {
+   "ret_pct": -38.228,
+   "net_usdt": -38226.7
+  },
+  "curve": [
+   {
+    "date": "2026-11-04",
+    "nav_mit": 99997.11,
+    "C_ledger": 0.0,
+    "nav_ohne_ledger": 99997.11,
+    "C_brief": 0.0,
+    "nav_ohne_brief": 99997.11
+   },
+   {
+    "date": "2026-11-05",
+    "nav_mit": 99697.47,
+    "C_ledger": -230.95,
+    "nav_ohne_ledger": 99928.42,
+    "C_brief": -232.77,
+    "nav_ohne_brief": 99930.24
+   },
+   {
+    "date": "2026-11-06",
+    "nav_mit": 99776.45,
+    "C_ledger": -233.15,
+    "nav_ohne_ledger": 100009.6,
+    "C_brief": -234.97,
+    "nav_ohne_brief": 100011.42
+   },
+   {
+    "date": "2026-11-07",
+    "nav_mit": 99584.57,
+    "C_ledger": -373.97,
+    "nav_ohne_ledger": 99958.54,
+    "C_brief": -381.22,
+    "nav_ohne_brief": 99965.79
+   },
+   {
+    "date": "2026-11-08",
+    "nav_mit": 99317.43,
+    "C_ledger": -655.89,
+    "nav_ohne_ledger": 99973.32,
+    "C_brief": -664.88,
+    "nav_ohne_brief": 99982.31
+   },
+   {
+    "date": "2026-11-09",
+    "nav_mit": 99453.92,
+    "C_ledger": -638.49,
+    "nav_ohne_ledger": 100092.41,
+    "C_brief": -647.5,
+    "nav_ohne_brief": 100101.42
+   },
+   {
+    "date": "2026-11-10",
+    "nav_mit": 99076.47,
+    "C_ledger": -953.43,
+    "nav_ohne_ledger": 100029.9,
+    "C_brief": -961.97,
+    "nav_ohne_brief": 100038.44
+   },
+   {
+    "date": "2026-11-11",
+    "nav_mit": 98971.26,
+    "C_ledger": -1035.06,
+    "nav_ohne_ledger": 100006.32,
+    "C_brief": -1043.48,
+    "nav_ohne_brief": 100014.74
+   },
+   {
+    "date": "2026-11-12",
+    "nav_mit": 98430.65,
+    "C_ledger": -1239.41,
+    "nav_ohne_ledger": 99670.06,
+    "C_brief": -1247.53,
+    "nav_ohne_brief": 99678.18
+   },
+   {
+    "date": "2026-11-13",
+    "nav_mit": 98847.11,
+    "C_ledger": -1170.61,
+    "nav_ohne_ledger": 100017.72,
+    "C_brief": -1178.83,
+    "nav_ohne_brief": 100025.94
+   },
+   {
+    "date": "2026-11-14",
+    "nav_mit": 98283.55,
+    "C_ledger": -1296.66,
+    "nav_ohne_ledger": 99580.21,
+    "C_brief": -1304.69,
+    "nav_ohne_brief": 99588.24
+   },
+   {
+    "date": "2026-11-15",
+    "nav_mit": 98620.68,
+    "C_ledger": -682.93,
+    "nav_ohne_ledger": 99303.61,
+    "C_brief": -691.88,
+    "nav_ohne_brief": 99312.56
+   },
+   {
+    "date": "2026-11-16",
+    "nav_mit": 98505.42,
+    "C_ledger": -970.7,
+    "nav_ohne_ledger": 99476.12,
+    "C_brief": -979.22,
+    "nav_ohne_brief": 99484.64
+   },
+   {
+    "date": "2026-11-17",
+    "nav_mit": 98790.33,
+    "C_ledger": -640.86,
+    "nav_ohne_ledger": 99431.19,
+    "C_brief": -649.87,
+    "nav_ohne_brief": 99440.2
+   },
+   {
+    "date": "2026-11-18",
+    "nav_mit": 98529.14,
+    "C_ledger": 5.73,
+    "nav_ohne_ledger": 98523.41,
+    "C_brief": -12.72,
+    "nav_ohne_brief": 98541.86
+   },
+   {
+    "date": "2026-11-19",
+    "nav_mit": 98678.39,
+    "C_ledger": -227.52,
+    "nav_ohne_ledger": 98905.91,
+    "C_brief": -245.61,
+    "nav_ohne_brief": 98924.0
+   },
+   {
+    "date": "2026-11-20",
+    "nav_mit": 98343.62,
+    "C_ledger": -1515.18,
+    "nav_ohne_ledger": 99858.8,
+    "C_brief": -1531.35,
+    "nav_ohne_brief": 99874.97
+   },
+   {
+    "date": "2026-11-21",
+    "nav_mit": 98593.02,
+    "C_ledger": -832.82,
+    "nav_ohne_ledger": 99425.84,
+    "C_brief": -852.42,
+    "nav_ohne_brief": 99445.44
+   },
+   {
+    "date": "2026-11-22",
+    "nav_mit": 98711.05,
+    "C_ledger": -411.94,
+    "nav_ohne_ledger": 99122.99,
+    "C_brief": -437.05,
+    "nav_ohne_brief": 99148.1
+   },
+   {
+    "date": "2026-11-23",
+    "nav_mit": 98216.7,
+    "C_ledger": -472.77,
+    "nav_ohne_ledger": 98689.47,
+    "C_brief": -519.3,
+    "nav_ohne_brief": 98736.0
+   },
+   {
+    "date": "2026-11-24",
+    "nav_mit": 97906.36,
+    "C_ledger": -1405.17,
+    "nav_ohne_ledger": 99311.53,
+    "C_brief": -1453.57,
+    "nav_ohne_brief": 99359.93
+   },
+   {
+    "date": "2026-11-25",
+    "nav_mit": 97946.27,
+    "C_ledger": -1341.81,
+    "nav_ohne_ledger": 99288.08,
+    "C_brief": -1391.2,
+    "nav_ohne_brief": 99337.47
+   },
+   {
+    "date": "2026-11-26",
+    "nav_mit": 97959.27,
+    "C_ledger": -1689.12,
+    "nav_ohne_ledger": 99648.39,
+    "C_brief": -1737.99,
+    "nav_ohne_brief": 99697.26
+   },
+   {
+    "date": "2026-11-27",
+    "nav_mit": 97991.82,
+    "C_ledger": -1631.03,
+    "nav_ohne_ledger": 99622.85,
+    "C_brief": -1679.98,
+    "nav_ohne_brief": 99671.8
+   },
+   {
+    "date": "2026-11-28",
+    "nav_mit": 97762.76,
+    "C_ledger": -1695.04,
+    "nav_ohne_ledger": 99457.8,
+    "C_brief": -1746.37,
+    "nav_ohne_brief": 99509.13
+   },
+   {
+    "date": "2026-11-29",
+    "nav_mit": 97675.08,
+    "C_ledger": -1631.99,
+    "nav_ohne_ledger": 99307.07,
+    "C_brief": -1683.41,
+    "nav_ohne_brief": 99358.49
+   },
+   {
+    "date": "2026-11-30",
+    "nav_mit": 97941.73,
+    "C_ledger": -1600.06,
+    "nav_ohne_ledger": 99541.79,
+    "C_brief": -1651.52,
+    "nav_ohne_brief": 99593.25
+   },
+   {
+    "date": "2026-12-01",
+    "nav_mit": 98178.88,
+    "C_ledger": -1443.91,
+    "nav_ohne_ledger": 99622.79,
+    "C_brief": -1497.29,
+    "nav_ohne_brief": 99676.17
+   },
+   {
+    "date": "2026-12-02",
+    "nav_mit": 98188.47,
+    "C_ledger": -2248.36,
+    "nav_ohne_ledger": 100436.83,
+    "C_brief": -2300.54,
+    "nav_ohne_brief": 100489.01
+   },
+   {
+    "date": "2026-12-03",
+    "nav_mit": 97815.58,
+    "C_ledger": -2354.53,
+    "nav_ohne_ledger": 100170.11,
+    "C_brief": -2406.55,
+    "nav_ohne_brief": 100222.13
+   },
+   {
+    "date": "2026-12-04",
+    "nav_mit": 97215.88,
+    "C_ledger": -3009.15,
+    "nav_ohne_ledger": 100225.03,
+    "C_brief": -3060.19,
+    "nav_ohne_brief": 100276.07
+   }
+  ],
+  "nav_ohne_ledger": {
+   "end": 100225.03,
+   "net_usdt": 227.92,
+   "ret_pct": 0.228,
+   "max_dd_pct": 1.568,
+   "C_end": -3009.15,
+   "C_end_without_2026-11-23": -1864.46
+  },
+  "nav_ohne_brief": {
+   "end": 100276.07,
+   "net_usdt": 278.96,
+   "ret_pct": 0.279,
+   "max_dd_pct": 1.558,
+   "C_end": -3060.19,
+   "C_end_without_2026-11-23": -1892.69
+  }
+ },
+ "n_pairs_replay": 1539,
+ "partB_ws": {
+  "n_tradable_spikes": 12988,
+  "T72": {
+   "n": 400,
+   "pnl_usdt": -44110.87,
+   "ret_pct": -122.53,
+   "max_dd_usdt": 47553.94,
+   "median_net_pct": -2.52,
+   "hit_rate_pct": 31.5,
+   "folds_negative": 8,
+   "folds": [
+    {
+     "test_start": "2026-07-01",
+     "n": 40,
+     "pnl_usdt": -7430.95
+    },
+    {
+     "test_start": "2026-07-16",
+     "n": 40,
+     "pnl_usdt": -2837.25
+    },
+    {
+     "test_start": "2026-07-31",
+     "n": 40,
+     "pnl_usdt": -1999.58
+    },
+    {
+     "test_start": "2026-08-15",
+     "n": 40,
+     "pnl_usdt": -4934.92
+    },
+    {
+     "test_start": "2026-08-30",
+     "n": 40,
+     "pnl_usdt": 334.96
+    },
+    {
+     "test_start": "2026-09-14",
+     "n": 40,
+     "pnl_usdt": 5854.64
+    },
+    {
+     "test_start": "2026-09-29",
+     "n": 40,
+     "pnl_usdt": -9117.31
+    },
+    {
+     "test_start": "2026-10-14",
+     "n": 40,
+     "pnl_usdt": -5941.19
+    },
+    {
+     "test_start": "2026-10-29",
+     "n": 40,
+     "pnl_usdt": -8108.1
+    },
+    {
+     "test_start": "2026-11-13",
+     "n": 40,
+     "pnl_usdt": -9931.16
+    }
+   ],
+   "worst_day": "2026-07-07",
+   "worst_day_pnl": -4352.71,
+   "pnl_without_worst_day": -39758.15
+  },
+  "S1": {
+   "n": 160,
+   "pnl_usdt": -12062.18,
+   "ret_pct": -33.506,
+   "max_dd_usdt": 17794.56,
+   "median_net_pct": 3.68,
+   "hit_rate_pct": 53.8,
+   "folds_negative": 6,
+   "folds": [
+    {
+     "test_start": "2026-07-01",
+     "n": 14,
+     "pnl_usdt": -1088.08
+    },
+    {
+     "test_start": "2026-07-16",
+     "n": 17,
+     "pnl_usdt": 560.96
+    },
+    {
+     "test_start": "2026-07-31",
+     "n": 13,
+     "pnl_usdt": 689.03
+    },
+    {
+     "test_start": "2026-08-15",
+     "n": 15,
+     "pnl_usdt": 1595.73
+    },
+    {
+     "test_start": "2026-08-30",
+     "n": 17,
+     "pnl_usdt": -112.07
+    },
+    {
+     "test_start": "2026-09-14",
+     "n": 27,
+     "pnl_usdt": 69.61
+    },
+    {
+     "test_start": "2026-09-29",
+     "n": 13,
+     "pnl_usdt": -2284.26
+    },
+    {
+     "test_start": "2026-10-14",
+     "n": 15,
+     "pnl_usdt": -3178.15
+    },
+    {
+     "test_start": "2026-10-29",
+     "n": 13,
+     "pnl_usdt": -7114.43
+    },
+    {
+     "test_start": "2026-11-13",
+     "n": 16,
+     "pnl_usdt": -1200.52
+    }
+   ],
+   "worst_day": "2026-11-02",
+   "worst_day_pnl": -2349.0,
+   "pnl_without_worst_day": -9713.18
+  },
+  "S2": {
+   "n": 970,
+   "pnl_usdt": -31162.51,
+   "ret_pct": -86.563,
+   "max_dd_usdt": 32920.91,
+   "median_net_pct": -1.11,
+   "hit_rate_pct": 44.0,
+   "folds_negative": 10,
+   "folds": [
+    {
+     "test_start": "2026-07-01",
+     "n": 81,
+     "pnl_usdt": -1501.74
+    },
+    {
+     "test_start": "2026-07-16",
+     "n": 81,
+     "pnl_usdt": -39.13
+    },
+    {
+     "test_start": "2026-07-31",
+     "n": 79,
+     "pnl_usdt": -964.8
+    },
+    {
+     "test_start": "2026-08-15",
+     "n": 106,
+     "pnl_usdt": -2375.97
+    },
+    {
+     "test_start": "2026-08-30",
+     "n": 105,
+     "pnl_usdt": -4533.12
+    },
+    {
+     "test_start": "2026-09-14",
+     "n": 110,
+     "pnl_usdt": -2198.31
+    },
+    {
+     "test_start": "2026-09-29",
+     "n": 98,
+     "pnl_usdt": -4576.76
+    },
+    {
+     "test_start": "2026-10-14",
+     "n": 96,
+     "pnl_usdt": -5814.27
+    },
+    {
+     "test_start": "2026-10-29",
+     "n": 107,
+     "pnl_usdt": -5612.67
+    },
+    {
+     "test_start": "2026-11-13",
+     "n": 107,
+     "pnl_usdt": -3545.72
+    }
+   ],
+   "worst_day": "2026-10-05",
+   "worst_day_pnl": -1427.87,
+   "pnl_without_worst_day": -29734.63
+  },
+  "btc_hold_oos_ret_pct": 0.421
+ },
+ "partB_candle": {
+  "n_tradable_spikes": 6072,
+  "T72": {
+   "n": 397,
+   "pnl_usdt": -35746.33,
+   "ret_pct": -99.295,
+   "max_dd_usdt": 56631.22,
+   "median_net_pct": -3.58,
+   "hit_rate_pct": 30.5,
+   "folds_negative": 9,
+   "folds": [
+    {
+     "test_start": "2026-07-01",
+     "n": 39,
+     "pnl_usdt": -2783.31
+    },
+    {
+     "test_start": "2026-07-16",
+     "n": 39,
+     "pnl_usdt": -8776.77
+    },
+    {
+     "test_start": "2026-07-31",
+     "n": 40,
+     "pnl_usdt": -3928.98
+    },
+    {
+     "test_start": "2026-08-15",
+     "n": 40,
+     "pnl_usdt": -2276.94
+    },
+    {
+     "test_start": "2026-08-30",
+     "n": 40,
+     "pnl_usdt": -5217.05
+    },
+    {
+     "test_start": "2026-09-14",
+     "n": 40,
+     "pnl_usdt": 683.32
+    },
+    {
+     "test_start": "2026-09-29",
+     "n": 39,
+     "pnl_usdt": -2520.66
+    },
+    {
+     "test_start": "2026-10-14",
+     "n": 40,
+     "pnl_usdt": -3096.23
+    },
+    {
+     "test_start": "2026-10-29",
+     "n": 40,
+     "pnl_usdt": -5457.23
+    },
+    {
+     "test_start": "2026-11-13",
+     "n": 40,
+     "pnl_usdt": -2372.49
+    }
+   ],
+   "worst_day": "2026-08-31",
+   "worst_day_pnl": -3274.02,
+   "pnl_without_worst_day": -32472.31
+  },
+  "S1": {
+   "n": 165,
+   "pnl_usdt": -15296.59,
+   "ret_pct": -42.491,
+   "max_dd_usdt": 17532.16,
+   "median_net_pct": 3.31,
+   "hit_rate_pct": 53.3,
+   "folds_negative": 9,
+   "folds": [
+    {
+     "test_start": "2026-07-01",
+     "n": 15,
+     "pnl_usdt": -1069.84
+    },
+    {
+     "test_start": "2026-07-16",
+     "n": 11,
+     "pnl_usdt": -1131.05
+    },
+    {
+     "test_start": "2026-07-31",
+     "n": 17,
+     "pnl_usdt": 2111.05
+    },
+    {
+     "test_start": "2026-08-15",
+     "n": 17,
+     "pnl_usdt": -1862.97
+    },
+    {
+     "test_start": "2026-08-30",
+     "n": 18,
+     "pnl_usdt": -1167.66
+    },
+    {
+     "test_start": "2026-09-14",
+     "n": 18,
+     "pnl_usdt": -423.85
+    },
+    {
+     "test_start": "2026-09-29",
+     "n": 20,
+     "pnl_usdt": -3487.79
+    },
+    {
+     "test_start": "2026-10-14",
+     "n": 13,
+     "pnl_usdt": -3176.67
+    },
+    {
+     "test_start": "2026-10-29",
+     "n": 17,
+     "pnl_usdt": -3737.44
+    },
+    {
+     "test_start": "2026-11-13",
+     "n": 19,
+     "pnl_usdt": -1350.37
+    }
+   ],
+   "worst_day": "2026-11-14",
+   "worst_day_pnl": -2157.11,
+   "pnl_without_worst_day": -13139.49
+  },
+  "S2": {
+   "n": 1122,
+   "pnl_usdt": -31485.72,
+   "ret_pct": -87.46,
+   "max_dd_usdt": 32977.86,
+   "median_net_pct": -1.17,
+   "hit_rate_pct": 44.7,
+   "folds_negative": 10,
+   "folds": [
+    {
+     "test_start": "2026-07-01",
+     "n": 107,
+     "pnl_usdt": -2535.21
+    },
+    {
+     "test_start": "2026-07-16",
+     "n": 91,
+     "pnl_usdt": -5137.56
+    },
+    {
+     "test_start": "2026-07-31",
+     "n": 106,
+     "pnl_usdt": -406.19
+    },
+    {
+     "test_start": "2026-08-15",
+     "n": 120,
+     "pnl_usdt": -2275.81
+    },
+    {
+     "test_start": "2026-08-30",
+     "n": 118,
+     "pnl_usdt": -1645.48
+    },
+    {
+     "test_start": "2026-09-14",
+     "n": 111,
+     "pnl_usdt": -3484.97
+    },
+    {
+     "test_start": "2026-09-29",
+     "n": 118,
+     "pnl_usdt": -5505.66
+    },
+    {
+     "test_start": "2026-10-14",
+     "n": 119,
+     "pnl_usdt": -2848.94
+    },
+    {
+     "test_start": "2026-10-29",
+     "n": 113,
+     "pnl_usdt": -4670.85
+    },
+    {
+     "test_start": "2026-11-13",
+     "n": 119,
+     "pnl_usdt": -2975.03
+    }
+   ],
+   "worst_day": "2026-10-13",
+   "worst_day_pnl": -1433.47,
+   "pnl_without_worst_day": -30052.25
+  },
+  "btc_hold_oos_ret_pct": 0.421
+ },
+ "criterion": {
+  "checks": {
+   "K1_nav_ohne_ge_mit_ledger": true,
+   "K1_nav_ohne_ge_mit_brief": true,
+   "K2_dd_ohne_le_mit": true,
+   "K3_T72_overall_neg": true,
+   "K3_T72_folds_neg_ge6": true,
+   "K3_n_ge_30": true,
+   "K4_S1_overall_neg": true,
+   "K4_S2_overall_neg": true,
+   "K5_partA_without_1123_neg": true,
+   "K5_partB_without_worst_day_neg": true,
+   "K6_candle_T72_neg": true
+  },
+  "all_pass": true
+ }
+}
