@@ -501,6 +501,23 @@
       "enabled": true,
       "_doc": "Per-position lock on pos.lock: blocks auto-sell (exit_ws/trail/TA) + slot eviction. Any active lock also blocks DCA adds (#640); there is no mode that allows DCA under a lock. Manual /sell still allowed unless no_manual_sell. Kill enabled=false stops sell/eviction enforcement only; it does not allow DCA on a lot that still has a lock. Telegram: /lock SYMBOL [duration] [reason], /unlock SYMBOL."
     },
+    "risk_off_exposure_limit": {
+      "enabled": true,
+      "max_exposure_pct": 0.35,
+      "trim_fraction": 1.0,
+      "min_hold_hours": 24,
+      "hysteresis_hours": 24,
+      "eval_interval_sec": 14400,
+      "eval_slack_sec": 600,
+      "regime_symbol": "BTC/USDT",
+      "regime_timeframe": "1d",
+      "regime_bar_sec": 86400,
+      "sma_days": 20,
+      "regime_lookback_bars": 60,
+      "max_trims_per_pass": 40,
+      "refuse_real_orders": true,
+      "_rollback": "Set enabled to false. Stops the RISK_OFF exposure trim. Does not change entry_sensor_15m (vol_spike_mult 3.0, require_ema_breakout false, fakeout_min_body_atr_ratio 0.3)."
+    },
     "cash_floor_pct": 12,
     "cash_floor_basis": "initial",
     "moderate_deploy": {

@@ -24,6 +24,7 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | Sandbox block | `sandbox` | `<dict len=6>` |  |
 | MCP block | `mcp` | `<dict len=6>` |  |
 | Memory/RAG block | `memory` | `<dict len=18>` |  |
+| RISK_OFF exposure limit | `risk.risk_off_exposure_limit.enabled` | `true` | When true, trim unlocked longs on a closed eval bar while the configured daily regime is RISK_OFF and gross invested ratio is above the cap. Kill: enabled false. places_real_orders true always skips. |
 
 ## Top-level `config.json` keys
 
@@ -72,7 +73,7 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | `portfolio_plan` | `<dict len=6>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `recovery_hold` | `<dict len=5>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `regime_detector` | `<dict len=7>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
-| `risk` | `<dict len=37>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
+| `risk` | `<dict len=38>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `rule_switches` | `<dict len=6>` | Per-tenant feature rule switches (see specs/tenant-rule-switches). |
 | `sandbox` | `<dict len=6>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `sell_policy` | `<dict len=6>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
@@ -192,6 +193,7 @@ Discovered **83** command tokens from `notifications/telegram_commands/`. Human 
 ## Nested keys worth opening in code
 - `architecture.*` — rebuy cooldowns, runtime knobs (`core/config.py`).
 - `risk.*` / `costs.*` — money path (Jens for live).
+- `risk.risk_off_exposure_limit` — RISK_OFF invested-ratio trim (`risk/risk_off_exposure.py`). Kill `enabled` false. Numbers live only in this block.
 - `volatile_altcoin.*` / `stable_altcoin.*` / `mid_cap_defaults.*` — profile overlays.
 - `rule_switches` — tenant feature switches.
 - `entry_sensor_15m.shared_watchlist` — off and shadow keep the default-tenant poll; shadow only logs the shared list and caps its 15m candle fetches with `ohlcv_max_per_cycle` and `ohlcv_budget_sec`; on polls it and enqueues every cycle tenant (docs/concepts/shared-sensor-watchlist.md).

@@ -760,6 +760,13 @@ def _run_tenant_price_cycle(
             log(f"skip price cycle: exchange recovery failed: {e}", "ERROR")
             return
         log(f"Architecture runtime tick failed: {e}", "WARNING")
+    # After positions are known. A failure here must not skip the rest of the cycle.
+    try:
+        from risk.risk_off_exposure_runtime import maybe_apply_risk_off_exposure_limit
+
+        maybe_apply_risk_off_exposure_limit(bot_config.raw)
+    except Exception as e:
+        log(f"risk_off exposure limit skipped: {e}", "WARNING")
     use_dashboard = bot_config.terminal_dashboard_enabled and os.isatty(1)
 
     if not use_dashboard and os.isatty(1):

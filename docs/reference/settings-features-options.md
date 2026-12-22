@@ -136,6 +136,38 @@ Committed `shadow` for both tenants follows the KLTB-17 addendum (`auswertungen/
 
 Mongo: a tenant body that replaces `entry_sensor_15m` and omits this block falls back to `hold_override_by_mode.MOMENTUM` = `block`. This change writes no tenant body.
 
+## RISK_OFF exposure limit (`risk.risk_off_exposure_limit`, KLTB-22 / #818)
+
+On each closed eval bar, while the configured daily regime is RISK_OFF and has been RISK_OFF for `hysteresis_hours`, trim the weakest unlocked long until gross invested ratio `(qty * price) / (cash + qty * price)` is at or under `max_exposure_pct`. One pass, weakest unrealized percent first. A partial whose slice is under `risk.min_sell_notional_usdt` is skipped, not upgraded to a full close. Locked lots (`auto_sell_blocked`) and lots younger than `min_hold_hours` are skipped. Missing entry time is skipped.
+
+The regime symbol, timeframe, bar length, and SMA length are the keys below. Python does not fill them in. A missing key, a missing candle, or unknown cash fails closed (no trim). `places_real_orders` true always skips the trim, including when `refuse_real_orders` is false. Kill switch: `enabled` false. That stops the trim and does not change `entry_sensor_15m`.
+
+`eval_slack_sec` is how long after the closed bar the cycle may still run the pass. Committed `update_interval` is 120 seconds; 600 seconds still binds the decision to that closed bar when a cycle overruns. The "already ran this bar" mark is process-local. A restart inside the slack window can run the pass again. A failed sell does not set the mark.
+
+Hysteresis uses the close time of the first closed regime bar in the current consecutive RISK_OFF streak (recomputed from candles). The KLTB-22 replay clock instead started at the first in-window 4h close, so a regime that was already off before the window waited about 24h from the window start. Production can trim on the first closed eval bar once the daily streak is already `hysteresis_hours` old.
+
+Issue #818 is the cash-floor investigation. This block is the pre-registered part (b) exposure limit the KLTB-22 brief labels #818. It does not change `cash_policy` or `position_capacity`.
+
+| key | committed | meaning |
+| --- | --- | --- |
+| `risk.risk_off_exposure_limit.enabled` | `true` | Master switch. `false` trims nothing. |
+| `risk.risk_off_exposure_limit.max_exposure_pct` | `0.35` | Gross invested-ratio cap. Must be strictly between 0 and 1. |
+| `risk.risk_off_exposure_limit.trim_fraction` | `1.0` | Fraction of the chosen lot sold each step. `1.0` is a full close. A value under 1 skips the lot when `notional * fraction` is below the min sell. |
+| `risk.risk_off_exposure_limit.min_hold_hours` | `24` | Lots younger than this are not trimmed. |
+| `risk.risk_off_exposure_limit.hysteresis_hours` | `24` | RISK_OFF must have lasted this long. `0` trims on the first RISK_OFF bar. |
+| `risk.risk_off_exposure_limit.eval_interval_sec` | `14400` | Closed-bar spacing. The pass runs only near a multiple of this value. |
+| `risk.risk_off_exposure_limit.eval_slack_sec` | `600` | Seconds after that boundary in which a cycle may still run the pass. |
+| `risk.risk_off_exposure_limit.regime_symbol` | `BTC/USDT` | Symbol whose closed bars define the regime. |
+| `risk.risk_off_exposure_limit.regime_timeframe` | `1d` | Timeframe passed to the candle fetch. |
+| `risk.risk_off_exposure_limit.regime_bar_sec` | `86400` | A bar is closed when `open_ts + regime_bar_sec <= now`. |
+| `risk.risk_off_exposure_limit.sma_days` | `20` | SMA length. RISK_OFF iff the last close is strictly under that SMA. |
+| `risk.risk_off_exposure_limit.regime_lookback_bars` | `60` | How many regime bars to fetch. Must be at least `sma_days`. |
+| `risk.risk_off_exposure_limit.max_trims_per_pass` | `40` | Cap on sells in one pass. |
+| `risk.risk_off_exposure_limit.refuse_real_orders` | `true` | Documents the real-order refusal. The runtime also refuses when this is false and `places_real_orders` is true. |
+| `risk.risk_off_exposure_limit.min_sell_notional_usdt` | absent | Omitted. The loader copies `risk.min_sell_notional_usdt` (committed 300). If both are missing the block does not run. |
+
+Rollback: set `enabled` to false.
+
 ## Regenerating
 
 ```bash
