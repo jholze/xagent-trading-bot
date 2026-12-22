@@ -1,0 +1,2432 @@
+{
+  "prereg_sha256": "24844e9ec78a74a3cfae778d3731569629a7492213729b6911d0181981447c37",
+  "prereg_path": "auswertungen/default_bt_2026-12-22/prereg.md",
+  "recall": "RECALL_FAILED",
+  "capital": 100000.0,
+  "window": [
+    "2026-11-04T00:00:00+00:00",
+    "2026-12-22T15:00:00+00:00"
+  ],
+  "costs_round_trip": {
+    "0.70": 0.007,
+    "1.10": 0.011
+  },
+  "btc_buy_hold": {
+    "0.70": {
+      "entry_open": 77452.9,
+      "entry_ts": 1793750400,
+      "net_pct": -41.82550744707429,
+      "max_dd_pct": 48.92478698376926,
+      "end_equity": 58174.492552925716,
+      "semantics": "benchmark.buy_and_hold: cash at window start, entry at first bar open, marks net of the side cost"
+    },
+    "1.10": {
+      "entry_open": 77452.9,
+      "entry_ts": 1793750400,
+      "net_pct": -42.05878838529608,
+      "max_dd_pct": 48.92478698376926,
+      "end_equity": 57941.21161470391,
+      "semantics": "benchmark.buy_and_hold: cash at window start, entry at first bar open, marks net of the side cost"
+    }
+  },
+  "diagnostics": {
+    "sensor_buys": 76,
+    "spike_compared": 59,
+    "spike_median_abs_diff": 2.8023389213414145,
+    "spike_p90_abs_diff": 5.1552125057377225,
+    "rationale_ema_breakout": 7,
+    "reconstructed_momentum_when_rationale_says_breakout": 1,
+    "risk_off_sensor_buys": 70,
+    "risk_on_sensor_buys": 6,
+    "risk_unknown_sensor_buys": 0,
+    "sensor_blocked": {
+      "A0": 0,
+      "A1": 69,
+      "A2": 75,
+      "A3": 71,
+      "A4": 70,
+      "A5": 75
+    }
+  },
+  "sell_policy_applied": {
+    "profit_exit_full_close": true,
+    "evict_min_gain_pct": 0.0,
+    "trail_exclusive": true,
+    "arm_gain_pct": 12.0,
+    "arm_gain_pct_stable": 15.0,
+    "rsi_full_close": true,
+    "trail_allow_rsi": true
+  },
+  "stop_packs": {
+    "stable": {
+      "full": 50.0,
+      "partial": 33.5,
+      "ttp_arm": 10,
+      "ttp_min": 6,
+      "life_hours": 48,
+      "rsi_30": 68,
+      "rsi_20": 78,
+      "rsi_min_gain": 15
+    },
+    "volatile": {
+      "full": 50.0,
+      "partial": 25.0,
+      "ttp_arm": 10,
+      "ttp_min": 6,
+      "life_hours": 48,
+      "rsi_30": 62,
+      "rsi_20": 75,
+      "rsi_min_gain": 10
+    }
+  },
+  "variants": {
+    "A0": {
+      "0.70": {
+        "full": {
+          "net_pct": -21.9377737587924,
+          "max_dd_pct": 23.77039610336961,
+          "end_equity": 78062.2262412076,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 57,
+          "win_rate_pct": 78.94736842105263,
+          "profit_factor": 0.32795985912361275,
+          "realized_pnl": -3943.255976836992
+        },
+        "is": {
+          "net_pct": -16.476229583624182,
+          "max_dd_pct": 19.22218475446175,
+          "end_equity": 83523.77041637582,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 19,
+          "win_rate_pct": 84.21052631578947,
+          "profit_factor": 1.12301523845686,
+          "realized_pnl": 70.43363494296159
+        },
+        "oos": {
+          "net_pct": -6.633722242024276,
+          "max_dd_pct": 10.11449195647438,
+          "end_equity": 78062.2262412076,
+          "start_equity": 83608.58772110491,
+          "trades": 45,
+          "closed": 38,
+          "win_rate_pct": 76.31578947368422,
+          "profit_factor": 0.241989217370105,
+          "realized_pnl": -4013.689611779954
+        },
+        "F1": {
+          "net_pct": -12.233116834114078,
+          "max_dd_pct": 15.09473218466481,
+          "end_equity": 87766.88316588593,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 8,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 162.34043801593617
+        },
+        "F2": {
+          "net_pct": -4.7665522545448535,
+          "max_dd_pct": 7.98791709948833,
+          "end_equity": 83596.29216467061,
+          "start_equity": 87780.39033944363,
+          "trades": 27,
+          "closed": 14,
+          "win_rate_pct": 78.57142857142857,
+          "profit_factor": 0.9848093719260013,
+          "realized_pnl": -8.697549716115532
+        },
+        "F3": {
+          "net_pct": -5.065700481086511,
+          "max_dd_pct": 10.11449195647438,
+          "end_equity": 79429.00145708752,
+          "start_equity": 83667.33821137334,
+          "trades": 14,
+          "closed": 19,
+          "win_rate_pct": 73.68421052631578,
+          "profit_factor": 0.1915086120952022,
+          "realized_pnl": -2184.037772667521
+        },
+        "F4": {
+          "net_pct": -1.7071020536587933,
+          "max_dd_pct": 2.8352014561459695,
+          "end_equity": 78062.2262412076,
+          "start_equity": 79417.97207344758,
+          "trades": 18,
+          "closed": 16,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.26248451865109723,
+          "realized_pnl": -1912.8610924692916
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -22.358595013851414,
+          "max_dd_pct": 24.071218833278355,
+          "end_equity": 77641.40498614858,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 57,
+          "win_rate_pct": 71.9298245614035,
+          "profit_factor": 0.29206912549827063,
+          "realized_pnl": -4191.100364935162
+        },
+        "is": {
+          "net_pct": -16.743883731475286,
+          "max_dd_pct": 19.446923035071244,
+          "end_equity": 83256.11626852471,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 19,
+          "win_rate_pct": 68.42105263157895,
+          "profit_factor": 0.9614568010493818,
+          "realized_pnl": -22.52815067886226
+        },
+        "oos": {
+          "net_pct": -6.838430387552174,
+          "max_dd_pct": 10.128727657272126,
+          "end_equity": 77641.40498614858,
+          "start_equity": 83340.59345407861,
+          "trades": 45,
+          "closed": 38,
+          "win_rate_pct": 73.68421052631578,
+          "profit_factor": 0.2187423754257675,
+          "realized_pnl": -4168.5722142563
+        },
+        "F1": {
+          "net_pct": -12.46182129787875,
+          "max_dd_pct": 15.30795148968557,
+          "end_equity": 87538.17870212125,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 8,
+          "win_rate_pct": 75.0,
+          "profit_factor": 96.51785464787665,
+          "realized_pnl": 112.4168574617378
+        },
+        "F2": {
+          "net_pct": -4.870212717143508,
+          "max_dd_pct": 7.989417177310354,
+          "end_equity": 83283.86628547209,
+          "start_equity": 87547.6216906046,
+          "trades": 27,
+          "closed": 14,
+          "win_rate_pct": 71.42857142857143,
+          "profit_factor": 0.8960811768495229,
+          "realized_pnl": -60.617306755397806
+        },
+        "F3": {
+          "net_pct": -5.145885694311259,
+          "max_dd_pct": 10.128727657272126,
+          "end_equity": 79065.29358725651,
+          "start_equity": 83354.62743603383,
+          "trades": 14,
+          "closed": 19,
+          "win_rate_pct": 68.42105263157895,
+          "profit_factor": 0.1664266340365886,
+          "realized_pnl": -2270.5935540833475
+        },
+        "F4": {
+          "net_pct": -1.787256727126274,
+          "max_dd_pct": 2.8734316291332362,
+          "end_equity": 77641.40498614858,
+          "start_equity": 79054.30843167688,
+          "trades": 18,
+          "closed": 16,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.24484574656206748,
+          "realized_pnl": -1972.306361558155
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "profit_max_lifetime": 22,
+        "trailing_take_profit": 14,
+        "exit_15m_weakness": 2,
+        "partial_stop": 25,
+        "exit_volume_climax": 1,
+        "trailing_stop": 2,
+        "exit_btc_rs": 1,
+        "stop_loss": 5,
+        "rsi_sell_30": 4,
+        "exit_1h_rsi_rollover": 2,
+        "rsi_sell_20": 2
+      },
+      "trims_0.70": null,
+      "entries_0.70": 96
+    },
+    "A1": {
+      "0.70": {
+        "full": {
+          "net_pct": -17.424448939453242,
+          "max_dd_pct": 18.32163780404191,
+          "end_equity": 82575.55106054676,
+          "start_equity": 100000.0,
+          "trades": 27,
+          "closed": 12,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.07418429421814748,
+          "realized_pnl": -3659.3488783133325
+        },
+        "is": {
+          "net_pct": -13.954532069255865,
+          "max_dd_pct": 15.976830910662029,
+          "end_equity": 86045.46793074414,
+          "start_equity": 100000.0,
+          "trades": 21,
+          "closed": 4,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 83.99199088906215
+        },
+        "oos": {
+          "net_pct": -4.113004465257097,
+          "max_dd_pct": 6.015683812885789,
+          "end_equity": 82575.55106054676,
+          "start_equity": 86117.57058403922,
+          "trades": 6,
+          "closed": 8,
+          "win_rate_pct": 62.5,
+          "profit_factor": 0.052934310433922556,
+          "realized_pnl": -3743.3408692023945
+        },
+        "F1": {
+          "net_pct": -10.622512563803499,
+          "max_dd_pct": 13.040719897922628,
+          "end_equity": 89377.4874361965,
+          "start_equity": 100000.0,
+          "trades": 19,
+          "closed": 3,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 73.65176397686747
+        },
+        "F2": {
+          "net_pct": -3.528128711561307,
+          "max_dd_pct": 6.143456005902299,
+          "end_equity": 86238.15833923477,
+          "start_equity": 89392.02400396441,
+          "trades": 2,
+          "closed": 2,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 13.28933600722786
+        },
+        "F3": {
+          "net_pct": -3.2337720656376523,
+          "max_dd_pct": 6.015683812885789,
+          "end_equity": 83481.78320885374,
+          "start_equity": 86271.61044810014,
+          "trades": 2,
+          "closed": 4,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.05012662228572787,
+          "realized_pnl": -1952.4653487577557
+        },
+        "F4": {
+          "net_pct": -1.0737862868350212,
+          "max_dd_pct": 1.53938522116225,
+          "end_equity": 82575.55106054676,
+          "start_equity": 83471.86045144039,
+          "trades": 4,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 0.05442192065790292,
+          "realized_pnl": -1793.824629539672
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -17.63024077624532,
+          "max_dd_pct": 18.41803770650257,
+          "end_equity": 82369.75922375468,
+          "start_equity": 100000.0,
+          "trades": 27,
+          "closed": 12,
+          "win_rate_pct": 58.333333333333336,
+          "profit_factor": 0.0545032268651345,
+          "realized_pnl": -3760.4301745023345
+        },
+        "is": {
+          "net_pct": -14.13540341734012,
+          "max_dd_pct": 16.075673895951972,
+          "end_equity": 85864.59658265988,
+          "start_equity": 100000.0,
+          "trades": 21,
+          "closed": 4,
+          "win_rate_pct": 75.0,
+          "profit_factor": 36.226844998316494,
+          "realized_pnl": 38.11355291639711
+        },
+        "oos": {
+          "net_pct": -4.150337295656326,
+          "max_dd_pct": 6.004304920508622,
+          "end_equity": 82369.75922375468,
+          "start_equity": 85936.41010279933,
+          "trades": 6,
+          "closed": 8,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.0446603286347782,
+          "realized_pnl": -3798.5437274187316
+        },
+        "F1": {
+          "net_pct": -10.811707991747488,
+          "max_dd_pct": 13.148929750075142,
+          "end_equity": 89188.29200825251,
+          "start_equity": 100000.0,
+          "trades": 19,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 29.764214035153366,
+          "realized_pnl": 31.121333567618194
+        },
+        "F2": {
+          "net_pct": -3.527083268262976,
+          "max_dd_pct": 6.131828951014906,
+          "end_equity": 86056.51429856126,
+          "start_equity": 89202.77028407804,
+          "trades": 2,
+          "closed": 2,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 8.198657079570182
+        },
+        "F3": {
+          "net_pct": -3.254540341481771,
+          "max_dd_pct": 6.004304920508622,
+          "end_equity": 83288.00394282848,
+          "start_equity": 86089.83226376676,
+          "trades": 2,
+          "closed": 4,
+          "win_rate_pct": 25.0,
+          "profit_factor": 0.03909579991769539,
+          "realized_pnl": -1987.7399083276368
+        },
+        "F4": {
+          "net_pct": -1.0907567815913732,
+          "max_dd_pct": 1.5455855454011185,
+          "end_equity": 82369.75922375468,
+          "start_equity": 83278.12097588097,
+          "trades": 4,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 0.05006237338308194,
+          "realized_pnl": -1812.0102568218863
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "profit_max_lifetime": 8,
+        "partial_stop": 13,
+        "stop_loss": 2,
+        "rsi_sell_30": 1
+      },
+      "trims_0.70": null,
+      "entries_0.70": 27
+    },
+    "A2": {
+      "0.70": {
+        "full": {
+          "net_pct": -16.94597957293921,
+          "max_dd_pct": 17.7962552357604,
+          "end_equity": 83054.0204270608,
+          "start_equity": 100000.0,
+          "trades": 21,
+          "closed": 8,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.04874859953596537,
+          "realized_pnl": -3609.1735930041696
+        },
+        "is": {
+          "net_pct": -13.572225041514585,
+          "max_dd_pct": 15.517978527208005,
+          "end_equity": 86427.77495848542,
+          "start_equity": 100000.0,
+          "trades": 17,
+          "closed": 3,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 73.65176397686747
+        },
+        "oos": {
+          "net_pct": -3.981965296705503,
+          "max_dd_pct": 5.797427047417511,
+          "end_equity": 83054.0204270608,
+          "start_equity": 86498.35490145802,
+          "trades": 4,
+          "closed": 5,
+          "win_rate_pct": 60.0,
+          "profit_factor": 0.02933658129294018,
+          "realized_pnl": -3682.825356981037
+        },
+        "F1": {
+          "net_pct": -10.35846486203832,
+          "max_dd_pct": 12.690214698437034,
+          "end_equity": 89641.53513796168,
+          "start_equity": 100000.0,
+          "trades": 17,
+          "closed": 3,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 73.65176397686747
+        },
+        "F2": {
+          "net_pct": -3.4051790505055246,
+          "max_dd_pct": 5.90518789885939,
+          "end_equity": 86603.70141228153,
+          "start_equity": 89656.67161137253,
+          "trades": 0,
+          "closed": 0,
+          "win_rate_pct": null,
+          "profit_factor": null,
+          "realized_pnl": 0
+        },
+        "F3": {
+          "net_pct": -3.0776064182746588,
+          "max_dd_pct": 5.797427047417511,
+          "end_equity": 83969.48166984231,
+          "start_equity": 86635.79031303938,
+          "trades": 2,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 0.054312990360441966,
+          "realized_pnl": -1794.0302808889933
+        },
+        "F4": {
+          "net_pct": -1.079207562874407,
+          "max_dd_pct": 1.6244174976328591,
+          "end_equity": 83054.0204270608,
+          "start_equity": 83960.12443981403,
+          "trades": 2,
+          "closed": 2,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.004360186101221209,
+          "realized_pnl": -1888.795076092044
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -17.135438310857065,
+          "max_dd_pct": 17.8834132650488,
+          "end_equity": 82864.56168914294,
+          "start_equity": 100000.0,
+          "trades": 21,
+          "closed": 8,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.03072818528897786,
+          "realized_pnl": -3700.2243640975357
+        },
+        "is": {
+          "net_pct": -13.743711484875309,
+          "max_dd_pct": 15.612404781203354,
+          "end_equity": 86256.28851512469,
+          "start_equity": 100000.0,
+          "trades": 17,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 29.764214035153366,
+          "realized_pnl": 31.121333567618194
+        },
+        "oos": {
+          "net_pct": -4.010379565707012,
+          "max_dd_pct": 5.785780852283691,
+          "end_equity": 82864.56168914294,
+          "start_equity": 86326.58543104205,
+          "trades": 4,
+          "closed": 5,
+          "win_rate_pct": 40.0,
+          "profit_factor": 0.02229887301679007,
+          "realized_pnl": -3731.345697665154
+        },
+        "F1": {
+          "net_pct": -10.54283855128617,
+          "max_dd_pct": 12.793662166953174,
+          "end_equity": 89457.16144871383,
+          "start_equity": 100000.0,
+          "trades": 17,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 29.764214035153366,
+          "realized_pnl": 31.121333567618194
+        },
+        "F2": {
+          "net_pct": -3.398515359322507,
+          "max_dd_pct": 5.893657689046982,
+          "end_equity": 86431.50950014232,
+          "start_equity": 89472.23722454805,
+          "trades": 0,
+          "closed": 0,
+          "win_rate_pct": null,
+          "profit_factor": null,
+          "realized_pnl": 0
+        },
+        "F3": {
+          "net_pct": -3.0981928502467726,
+          "max_dd_pct": 5.785780852283691,
+          "end_equity": 83784.66468667747,
+          "start_equity": 86463.46972373346,
+          "trades": 2,
+          "closed": 3,
+          "win_rate_pct": 33.33333333333333,
+          "profit_factor": 0.042365900430426366,
+          "realized_pnl": -1828.0696139047743
+        },
+        "F4": {
+          "net_pct": -1.0871734284353285,
+          "max_dd_pct": 1.626258721681666,
+          "end_equity": 82864.56168914294,
+          "start_equity": 83775.34497933833,
+          "trades": 2,
+          "closed": 2,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.002216704349595387,
+          "realized_pnl": -1903.2760837603796
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "profit_max_lifetime": 6,
+        "partial_stop": 11,
+        "stop_loss": 2
+      },
+      "trims_0.70": null,
+      "entries_0.70": 21
+    },
+    "A3": {
+      "0.70": {
+        "full": {
+          "net_pct": -17.35854867435699,
+          "max_dd_pct": 18.331969526990243,
+          "end_equity": 82641.45132564301,
+          "start_equity": 100000.0,
+          "trades": 25,
+          "closed": 11,
+          "win_rate_pct": 72.72727272727273,
+          "profit_factor": 0.07156821556727272,
+          "realized_pnl": -3669.6891052255273
+        },
+        "is": {
+          "net_pct": -13.964872296168062,
+          "max_dd_pct": 15.976830910662029,
+          "end_equity": 86035.12770383194,
+          "start_equity": 100000.0,
+          "trades": 20,
+          "closed": 3,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 73.65176397686747
+        },
+        "oos": {
+          "net_pct": -4.024957041481669,
+          "max_dd_pct": 6.016399062697052,
+          "end_equity": 82641.45132564301,
+          "start_equity": 86107.23035712703,
+          "trades": 5,
+          "closed": 8,
+          "win_rate_pct": 62.5,
+          "profit_factor": 0.052934310433922556,
+          "realized_pnl": -3743.3408692023945
+        },
+        "F1": {
+          "net_pct": -10.622512563803499,
+          "max_dd_pct": 13.040719897922628,
+          "end_equity": 89377.4874361965,
+          "start_equity": 100000.0,
+          "trades": 19,
+          "closed": 3,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 73.65176397686747
+        },
+        "F2": {
+          "net_pct": -3.5396959929014704,
+          "max_dd_pct": 6.143456005902299,
+          "end_equity": 86227.81811232257,
+          "start_equity": 89392.02400396441,
+          "trades": 1,
+          "closed": 1,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 2.9491090950331795
+        },
+        "F3": {
+          "net_pct": -3.2341597012110146,
+          "max_dd_pct": 6.016399062697052,
+          "end_equity": 83471.44298194154,
+          "start_equity": 86261.27022118794,
+          "trades": 2,
+          "closed": 4,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.05012662228572787,
+          "realized_pnl": -1952.4653487577557
+        },
+        "F4": {
+          "net_pct": -0.982571245621966,
+          "max_dd_pct": 1.5395759389019856,
+          "end_equity": 82641.45132564301,
+          "start_equity": 83461.52022452818,
+          "trades": 3,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 0.05442192065790292,
+          "realized_pnl": -1793.824629539672
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -17.55728820853709,
+          "max_dd_pct": 18.425029925851355,
+          "end_equity": 82442.7117914629,
+          "start_equity": 100000.0,
+          "trades": 25,
+          "closed": 11,
+          "win_rate_pct": 54.54545454545454,
+          "profit_factor": 0.05274515118641337,
+          "realized_pnl": -3767.4223938511136
+        },
+        "is": {
+          "net_pct": -14.142395636688887,
+          "max_dd_pct": 16.075673895951972,
+          "end_equity": 85857.60436331111,
+          "start_equity": 100000.0,
+          "trades": 20,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 29.764214035153366,
+          "realized_pnl": 31.121333567618194
+        },
+        "oos": {
+          "net_pct": -4.057639604537777,
+          "max_dd_pct": 6.004788676758046,
+          "end_equity": 82442.7117914629,
+          "start_equity": 85929.41788345056,
+          "trades": 5,
+          "closed": 8,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.0446603286347782,
+          "realized_pnl": -3798.5437274187316
+        },
+        "F1": {
+          "net_pct": -10.811707991747488,
+          "max_dd_pct": 13.148929750075142,
+          "end_equity": 89188.29200825251,
+          "start_equity": 100000.0,
+          "trades": 19,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 29.764214035153366,
+          "realized_pnl": 31.121333567618194
+        },
+        "F2": {
+          "net_pct": -3.534921835749749,
+          "max_dd_pct": 6.131828951014906,
+          "end_equity": 86049.52207921247,
+          "start_equity": 89202.77028407804,
+          "trades": 1,
+          "closed": 1,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 1.206437730791265
+        },
+        "F3": {
+          "net_pct": -3.254804696839164,
+          "max_dd_pct": 6.004788676758046,
+          "end_equity": 83281.0117234797,
+          "start_equity": 86082.84004441797,
+          "trades": 2,
+          "closed": 4,
+          "win_rate_pct": 25.0,
+          "profit_factor": 0.03909579991769539,
+          "realized_pnl": -1987.7399083276368
+        },
+        "F4": {
+          "net_pct": -0.9948429635095013,
+          "max_dd_pct": 1.5457153271552164,
+          "end_equity": 82442.7117914629,
+          "start_equity": 83271.1287565322,
+          "trades": 3,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 0.05006237338308194,
+          "realized_pnl": -1812.0102568218863
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "profit_max_lifetime": 7,
+        "partial_stop": 13,
+        "stop_loss": 2,
+        "rsi_sell_30": 1
+      },
+      "trims_0.70": null,
+      "entries_0.70": 25
+    },
+    "A4": {
+      "0.70": {
+        "full": {
+          "net_pct": -17.948431748596693,
+          "max_dd_pct": 18.88050338171731,
+          "end_equity": 82051.56825140331,
+          "start_equity": 100000.0,
+          "trades": 26,
+          "closed": 10,
+          "win_rate_pct": 80.0,
+          "profit_factor": 0.06627789632609966,
+          "realized_pnl": -3542.66512316326
+        },
+        "is": {
+          "net_pct": -14.354198585035139,
+          "max_dd_pct": 16.473009427841838,
+          "end_equity": 85645.80141496487,
+          "start_equity": 100000.0,
+          "trades": 23,
+          "closed": 5,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 144.12724811568165
+        },
+        "oos": {
+          "net_pct": -4.275751909383263,
+          "max_dd_pct": 6.304047747871655,
+          "end_equity": 82051.56825140331,
+          "start_equity": 85716.59729698762,
+          "trades": 3,
+          "closed": 5,
+          "win_rate_pct": 60.0,
+          "profit_factor": 0.02829101565047371,
+          "realized_pnl": -3686.7923712789416
+        },
+        "F1": {
+          "net_pct": -10.889868994613995,
+          "max_dd_pct": 13.462493225796898,
+          "end_equity": 89110.131005386,
+          "start_equity": 100000.0,
+          "trades": 23,
+          "closed": 5,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 144.12724811568165
+        },
+        "F2": {
+          "net_pct": -3.704641408138043,
+          "max_dd_pct": 6.44094536178523,
+          "end_equity": 85826.88737420204,
+          "start_equity": 89128.78941338236,
+          "trades": 0,
+          "closed": 0,
+          "win_rate_pct": null,
+          "profit_factor": null,
+          "realized_pnl": 0
+        },
+        "F3": {
+          "net_pct": -3.3708934393876455,
+          "max_dd_pct": 6.304047747871655,
+          "end_equity": 82967.16336883156,
+          "start_equity": 85861.46174992202,
+          "trades": 2,
+          "closed": 4,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.056582047018187066,
+          "realized_pnl": -1789.725731591442
+        },
+        "F4": {
+          "net_pct": -1.0924931317298991,
+          "max_dd_pct": 1.7145248734352958,
+          "end_equity": 82051.56825140331,
+          "start_equity": 82957.87736383209,
+          "trades": 1,
+          "closed": 1,
+          "win_rate_pct": 0.0,
+          "profit_factor": 0.0,
+          "realized_pnl": -1897.0666396874997
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -18.14824715908989,
+          "max_dd_pct": 18.993812894957284,
+          "end_equity": 81851.7528409101,
+          "start_equity": 100000.0,
+          "trades": 26,
+          "closed": 10,
+          "win_rate_pct": 60.0,
+          "profit_factor": 0.04746552680943018,
+          "realized_pnl": -3636.3290584214255
+        },
+        "is": {
+          "net_pct": -14.540935845945901,
+          "max_dd_pct": 16.594332506468827,
+          "end_equity": 85459.0641540541,
+          "start_equity": 100000.0,
+          "trades": 23,
+          "closed": 5,
+          "win_rate_pct": 80.0,
+          "profit_factor": 89.79226694553965,
+          "realized_pnl": 96.06846043003327
+        },
+        "oos": {
+          "net_pct": -4.300060245870885,
+          "max_dd_pct": 6.29262012909195,
+          "end_equity": 81851.7528409101,
+          "start_equity": 85529.57614310148,
+          "trades": 3,
+          "closed": 5,
+          "win_rate_pct": 40.0,
+          "profit_factor": 0.022023270903622577,
+          "realized_pnl": -3732.3975188514587
+        },
+        "F1": {
+          "net_pct": -11.090498290017825,
+          "max_dd_pct": 13.593837084910135,
+          "end_equity": 88909.50170998217,
+          "start_equity": 100000.0,
+          "trades": 23,
+          "closed": 5,
+          "win_rate_pct": 80.0,
+          "profit_factor": 89.79226694553965,
+          "realized_pnl": 96.06846043003327
+        },
+        "F2": {
+          "net_pct": -3.698113291864502,
+          "max_dd_pct": 6.429622059992451,
+          "end_equity": 85639.4239547875,
+          "start_equity": 88928.08529737015,
+          "trades": 0,
+          "closed": 0,
+          "win_rate_pct": null,
+          "profit_factor": null,
+          "realized_pnl": 0
+        },
+        "F3": {
+          "net_pct": -3.39179364854022,
+          "max_dd_pct": 6.29262012909195,
+          "end_equity": 82767.97915522681,
+          "start_equity": 85673.85968653394,
+          "trades": 2,
+          "closed": 4,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.04402993703041737,
+          "realized_pnl": -1824.8930616639589
+        },
+        "F4": {
+          "net_pct": -1.095929749221547,
+          "max_dd_pct": 1.7117588056770643,
+          "end_equity": 81851.7528409101,
+          "start_equity": 82758.73038730261,
+          "trades": 1,
+          "closed": 1,
+          "win_rate_pct": 0.0,
+          "profit_factor": 0.0,
+          "realized_pnl": -1907.5044571874998
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "profit_max_lifetime": 7,
+        "partial_stop": 14,
+        "trailing_take_profit": 1,
+        "stop_loss": 2
+      },
+      "trims_0.70": null,
+      "entries_0.70": 26
+    },
+    "A5": {
+      "0.70": {
+        "full": {
+          "net_pct": -17.306304725731092,
+          "max_dd_pct": 18.176611442293833,
+          "end_equity": 82693.6952742689,
+          "start_equity": 100000.0,
+          "trades": 21,
+          "closed": 7,
+          "win_rate_pct": 71.42857142857143,
+          "profit_factor": 0.046568505879773195,
+          "realized_pnl": -3617.4451565996255
+        },
+        "is": {
+          "net_pct": -13.82233572889352,
+          "max_dd_pct": 15.829249283975699,
+          "end_equity": 86177.66427110648,
+          "start_equity": 100000.0,
+          "trades": 18,
+          "closed": 3,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 73.65176397686747
+        },
+        "oos": {
+          "net_pct": -4.12180299572773,
+          "max_dd_pct": 5.9674189748585755,
+          "end_equity": 82693.6952742689,
+          "start_equity": 86248.69663598714,
+          "trades": 3,
+          "closed": 4,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.027156487636748005,
+          "realized_pnl": -3691.096920576493
+        },
+        "F1": {
+          "net_pct": -10.532003141476931,
+          "max_dd_pct": 12.923619872119124,
+          "end_equity": 89467.99685852307,
+          "start_equity": 100000.0,
+          "trades": 18,
+          "closed": 3,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 73.65176397686747
+        },
+        "F2": {
+          "net_pct": -3.5005102839531843,
+          "max_dd_pct": 6.069645637239542,
+          "end_equity": 86350.87619345418,
+          "start_equity": 89483.24643741093,
+          "trades": 0,
+          "closed": 0,
+          "win_rate_pct": null,
+          "profit_factor": null,
+          "realized_pnl": 0
+        },
+        "F3": {
+          "net_pct": -3.1914997548624813,
+          "max_dd_pct": 5.9674189748585755,
+          "end_equity": 83626.92894071527,
+          "start_equity": 86383.86993802816,
+          "trades": 2,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 0.054312990360441966,
+          "realized_pnl": -1794.0302808889933
+        },
+        "F4": {
+          "net_pct": -1.104214263554193,
+          "max_dd_pct": 1.6601832057026022,
+          "end_equity": 82693.6952742689,
+          "start_equity": 83617.00618330191,
+          "trades": 1,
+          "closed": 1,
+          "win_rate_pct": 0.0,
+          "profit_factor": 0.0,
+          "realized_pnl": -1897.0666396874997
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -17.494318552210654,
+          "max_dd_pct": 18.26656606915928,
+          "end_equity": 82505.68144778935,
+          "start_equity": 100000.0,
+          "trades": 21,
+          "closed": 7,
+          "win_rate_pct": 42.857142857142854,
+          "profit_factor": 0.02962056510660544,
+          "realized_pnl": -3704.452737524656
+        },
+        "is": {
+          "net_pct": -13.996829244163866,
+          "max_dd_pct": 15.926692533961933,
+          "end_equity": 86003.17075583614,
+          "start_equity": 100000.0,
+          "trades": 18,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 29.764214035153366,
+          "realized_pnl": 31.121333567618194
+        },
+        "oos": {
+          "net_pct": -4.145549433530526,
+          "max_dd_pct": 5.95567215016448,
+          "end_equity": 82505.68144778935,
+          "start_equity": 86073.91827944021,
+          "trades": 3,
+          "closed": 4,
+          "win_rate_pct": 25.0,
+          "profit_factor": 0.021190938828974652,
+          "realized_pnl": -3735.574071092274
+        },
+        "F1": {
+          "net_pct": -10.719690959600104,
+          "max_dd_pct": 13.030332745677034,
+          "end_equity": 89280.3090403999,
+          "start_equity": 100000.0,
+          "trades": 18,
+          "closed": 3,
+          "win_rate_pct": 66.66666666666666,
+          "profit_factor": 29.764214035153366,
+          "realized_pnl": 31.121333567618194
+        },
+        "F2": {
+          "net_pct": -3.4938036764225577,
+          "max_dd_pct": 6.058042754499257,
+          "end_equity": 86175.68809473354,
+          "start_equity": 89295.49746815578,
+          "trades": 0,
+          "closed": 0,
+          "win_rate_pct": null,
+          "profit_factor": null,
+          "realized_pnl": 0
+        },
+        "F3": {
+          "net_pct": -3.2120641960736607,
+          "max_dd_pct": 5.95567215016448,
+          "end_equity": 83439.47558017177,
+          "start_equity": 86208.54953369811,
+          "trades": 2,
+          "closed": 3,
+          "win_rate_pct": 33.33333333333333,
+          "profit_factor": 0.042365900430426366,
+          "realized_pnl": -1828.0696139047743
+        },
+        "F4": {
+          "net_pct": -1.1074142117870833,
+          "max_dd_pct": 1.6572402637278767,
+          "end_equity": 82505.68144778935,
+          "start_equity": 83429.59261322426,
+          "trades": 1,
+          "closed": 1,
+          "win_rate_pct": 0.0,
+          "profit_factor": 0.0,
+          "realized_pnl": -1907.5044571874998
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "profit_max_lifetime": 5,
+        "partial_stop": 12,
+        "stop_loss": 2
+      },
+      "trims_0.70": null,
+      "entries_0.70": 21
+    },
+    "B1": {
+      "0.70": {
+        "full": {
+          "net_pct": -17.926128431355103,
+          "max_dd_pct": 19.169903641968034,
+          "end_equity": 82073.8715686449,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 59,
+          "win_rate_pct": 76.27118644067797,
+          "profit_factor": 0.4027934338982049,
+          "realized_pnl": -2853.1370862519766
+        },
+        "is": {
+          "net_pct": -13.130587886115741,
+          "max_dd_pct": 15.328945011556497,
+          "end_equity": 86869.41211388426,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 23,
+          "win_rate_pct": 69.56521739130434,
+          "profit_factor": 0.39100156644232825,
+          "realized_pnl": -1001.4851567181363
+        },
+        "oos": {
+          "net_pct": -5.597197390489017,
+          "max_dd_pct": 8.156892956639467,
+          "end_equity": 82073.8715686449,
+          "start_equity": 86940.07942554032,
+          "trades": 45,
+          "closed": 36,
+          "win_rate_pct": 80.55555555555556,
+          "profit_factor": 0.4089828779417183,
+          "realized_pnl": -1851.65192953384
+        },
+        "F1": {
+          "net_pct": -10.045081628680197,
+          "max_dd_pct": 12.086036902121588,
+          "end_equity": 89954.9183713198,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 14,
+          "win_rate_pct": 57.14285714285714,
+          "profit_factor": 0.0997411297549278,
+          "realized_pnl": -1465.2773603268342
+        },
+        "F2": {
+          "net_pct": -3.4829456001054693,
+          "max_dd_pct": 5.907707019622633,
+          "end_equity": 86836.37209213989,
+          "start_equity": 89969.97746362511,
+          "trades": 27,
+          "closed": 12,
+          "win_rate_pct": 91.66666666666666,
+          "profit_factor": 33.441359290084456,
+          "realized_pnl": 547.0014569655568
+        },
+        "F3": {
+          "net_pct": -3.78618476261523,
+          "max_dd_pct": 8.156892956639467,
+          "end_equity": 83610.63242361597,
+          "start_equity": 86900.85952555417,
+          "trades": 14,
+          "closed": 18,
+          "win_rate_pct": 77.77777777777779,
+          "profit_factor": 0.6432063720463846,
+          "realized_pnl": -286.97218690593246
+        },
+        "F4": {
+          "net_pct": -1.8282938160158024,
+          "max_dd_pct": 2.642602467480604,
+          "end_equity": 82073.8715686449,
+          "start_equity": 83602.3685020099,
+          "trades": 18,
+          "closed": 15,
+          "win_rate_pct": 80.0,
+          "profit_factor": 0.2923516413245489,
+          "realized_pnl": -1647.8889959847668
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -18.363036468519624,
+          "max_dd_pct": 19.48917444336966,
+          "end_equity": 81636.96353148037,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 59,
+          "win_rate_pct": 69.49152542372882,
+          "profit_factor": 0.35513489344398635,
+          "realized_pnl": -3139.7740122894425
+        },
+        "is": {
+          "net_pct": -13.411658127514004,
+          "max_dd_pct": 15.569295265388137,
+          "end_equity": 86588.341872486,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 23,
+          "win_rate_pct": 56.52173913043478,
+          "profit_factor": 0.32907468778689897,
+          "realized_pnl": -1145.7431261046684
+        },
+        "oos": {
+          "net_pct": -5.794872043763433,
+          "max_dd_pct": 8.171030401018967,
+          "end_equity": 81636.96353148037,
+          "start_equity": 86658.72580673656,
+          "trades": 45,
+          "closed": 36,
+          "win_rate_pct": 77.77777777777779,
+          "profit_factor": 0.3692129215987441,
+          "realized_pnl": -1994.030886184774
+        },
+        "F1": {
+          "net_pct": -10.282560159620813,
+          "max_dd_pct": 12.311321138481405,
+          "end_equity": 89717.43984037919,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 14,
+          "win_rate_pct": 42.857142857142854,
+          "profit_factor": 0.06737941223750926,
+          "realized_pnl": -1572.2888019945283
+        },
+        "F2": {
+          "net_pct": -3.5857923213238663,
+          "max_dd_pct": 5.909586842455973,
+          "end_equity": 86510.95342431143,
+          "start_equity": 89728.42852438334,
+          "trades": 27,
+          "closed": 12,
+          "win_rate_pct": 83.33333333333334,
+          "profit_factor": 23.95127190368505,
+          "realized_pnl": 500.8733772750623
+        },
+        "F3": {
+          "net_pct": -3.863724047331807,
+          "max_dd_pct": 8.171030401018967,
+          "end_equity": 83230.15612569285,
+          "start_equity": 86575.18226176189,
+          "trades": 14,
+          "closed": 18,
+          "win_rate_pct": 72.22222222222221,
+          "profit_factor": 0.5552678060468897,
+          "realized_pnl": -363.0901566205463
+        },
+        "F4": {
+          "net_pct": -1.904500291937783,
+          "max_dd_pct": 2.678813540330878,
+          "end_equity": 81636.96353148037,
+          "start_equity": 83221.92534258617,
+          "trades": 18,
+          "closed": 15,
+          "win_rate_pct": 80.0,
+          "profit_factor": 0.27273058233099345,
+          "realized_pnl": -1705.26843094943
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "risk_off_trim": 6,
+        "profit_max_lifetime": 22,
+        "trailing_take_profit": 14,
+        "exit_15m_weakness": 1,
+        "partial_stop": 19,
+        "exit_volume_climax": 1,
+        "trailing_stop": 2,
+        "exit_btc_rs": 1,
+        "rsi_sell_30": 4,
+        "stop_loss": 3,
+        "exit_1h_rsi_rollover": 2,
+        "rsi_sell_20": 2
+      },
+      "trims_0.70": 6,
+      "entries_0.70": 96
+    },
+    "B2": {
+      "0.70": {
+        "full": {
+          "net_pct": -14.267593065765071,
+          "max_dd_pct": 15.597357196364669,
+          "end_equity": 85732.40693423492,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 60,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.6698903141721189,
+          "realized_pnl": -948.2765610797326
+        },
+        "is": {
+          "net_pct": -10.351667624003746,
+          "max_dd_pct": 12.16822284096651,
+          "end_equity": 89648.33237599625,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 26,
+          "win_rate_pct": 61.53846153846154,
+          "profit_factor": 0.3123975008821506,
+          "realized_pnl": -1415.2616356083922
+        },
+        "oos": {
+          "net_pct": -4.426421901493982,
+          "max_dd_pct": 6.837241167673855,
+          "end_equity": 85732.40693423492,
+          "start_equity": 89703.04203309416,
+          "trades": 45,
+          "closed": 34,
+          "win_rate_pct": 85.29411764705883,
+          "profit_factor": 1.5734416354294767,
+          "realized_pnl": 466.9850745286595
+        },
+        "F1": {
+          "net_pct": -7.9443366474440165,
+          "max_dd_pct": 9.68251764290771,
+          "end_equity": 92055.66335255599,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 17,
+          "win_rate_pct": 47.05882352941176,
+          "profit_factor": 0.07952429367832745,
+          "realized_pnl": -1879.05383921709
+        },
+        "F2": {
+          "net_pct": -2.5917913649853075,
+          "max_dd_pct": 4.594816116672149,
+          "end_equity": 89675.79879887785,
+          "start_equity": 92061.84987436744,
+          "trades": 27,
+          "closed": 12,
+          "win_rate_pct": 91.66666666666666,
+          "profit_factor": 33.441359290084456,
+          "realized_pnl": 547.0014569655568
+        },
+        "F3": {
+          "net_pct": -3.1772153615915566,
+          "max_dd_pct": 6.837241167673855,
+          "end_equity": 86875.45896930207,
+          "start_equity": 89726.2553372583,
+          "trades": 14,
+          "closed": 17,
+          "win_rate_pct": 82.35294117647058,
+          "profit_factor": 1.3516716164564313,
+          "realized_pnl": 134.59817746906748
+        },
+        "F4": {
+          "net_pct": -1.2972582323948156,
+          "max_dd_pct": 2.0269458418387636,
+          "end_equity": 85732.40693423492,
+          "start_equity": 86859.19499185868,
+          "trades": 18,
+          "closed": 14,
+          "win_rate_pct": 85.71428571428571,
+          "profit_factor": 1.5773122324595625,
+          "realized_pnl": 249.17764370273295
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -14.719171906664187,
+          "max_dd_pct": 15.930953984123889,
+          "end_equity": 85280.82809333582,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 60,
+          "win_rate_pct": 68.33333333333333,
+          "profit_factor": 0.5783544442506255,
+          "realized_pnl": -1260.597112481574
+        },
+        "is": {
+          "net_pct": -10.643881394078269,
+          "max_dd_pct": 12.42124765715457,
+          "end_equity": 89356.11860592173,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 26,
+          "win_rate_pct": 50.0,
+          "profit_factor": 0.260177191264966,
+          "realized_pnl": -1597.9605628592997
+        },
+        "oos": {
+          "net_pct": -4.618893478881658,
+          "max_dd_pct": 6.851249530092897,
+          "end_equity": 85280.82809333582,
+          "start_equity": 89410.60887614444,
+          "trades": 45,
+          "closed": 34,
+          "win_rate_pct": 82.35294117647058,
+          "profit_factor": 1.406567453037195,
+          "realized_pnl": 337.3634503777257
+        },
+        "F1": {
+          "net_pct": -8.190239209926364,
+          "max_dd_pct": 9.917440042029586,
+          "end_equity": 91809.76079007363,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 17,
+          "win_rate_pct": 35.294117647058826,
+          "profit_factor": 0.05312837399633735,
+          "realized_pnl": -2024.5062387491598
+        },
+        "F2": {
+          "net_pct": -2.693461497149363,
+          "max_dd_pct": 4.610687246850215,
+          "end_equity": 89338.99397025806,
+          "start_equity": 91811.91248277816,
+          "trades": 27,
+          "closed": 12,
+          "win_rate_pct": 83.33333333333334,
+          "profit_factor": 23.95127190368505,
+          "realized_pnl": 500.8733772750623
+        },
+        "F3": {
+          "net_pct": -3.2524689354326397,
+          "max_dd_pct": 6.851249530092897,
+          "end_equity": 86481.89064828967,
+          "start_equity": 89389.24817685879,
+          "trades": 14,
+          "closed": 17,
+          "win_rate_pct": 76.47058823529412,
+          "profit_factor": 1.154890181005392,
+          "realized_pnl": 60.79972275445368
+        },
+        "F4": {
+          "net_pct": -1.3703282429208041,
+          "max_dd_pct": 2.061465440195271,
+          "end_equity": 85280.82809333582,
+          "start_equity": 86465.69188973778,
+          "trades": 18,
+          "closed": 14,
+          "win_rate_pct": 85.71428571428571,
+          "profit_factor": 1.4625177469799757,
+          "realized_pnl": 202.23602623806977
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "risk_off_trim": 9,
+        "profit_max_lifetime": 22,
+        "trailing_take_profit": 14,
+        "exit_15m_weakness": 1,
+        "exit_volume_climax": 1,
+        "trailing_stop": 2,
+        "exit_btc_rs": 1,
+        "partial_stop": 16,
+        "rsi_sell_30": 4,
+        "exit_1h_rsi_rollover": 2,
+        "rsi_sell_20": 2,
+        "stop_loss": 1
+      },
+      "trims_0.70": 9,
+      "entries_0.70": 96
+    },
+    "B3": {
+      "0.70": {
+        "full": {
+          "net_pct": -17.728067713894692,
+          "max_dd_pct": 18.91334871590341,
+          "end_equity": 82271.93228610531,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 59,
+          "win_rate_pct": 76.27118644067797,
+          "profit_factor": 0.3562361916964624,
+          "realized_pnl": -3477.514626843752
+        },
+        "is": {
+          "net_pct": -13.271981008745204,
+          "max_dd_pct": 15.349704368276681,
+          "end_equity": 86728.0189912548,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 23,
+          "win_rate_pct": 69.56521739130434,
+          "profit_factor": 0.2651023911964264,
+          "realized_pnl": -1782.460965200387
+        },
+        "oos": {
+          "net_pct": -5.213129329007948,
+          "max_dd_pct": 7.73305954468896,
+          "end_equity": 82271.93228610531,
+          "start_equity": 86796.75961840068,
+          "trades": 45,
+          "closed": 36,
+          "win_rate_pct": 80.55555555555556,
+          "profit_factor": 0.4305008676728273,
+          "realized_pnl": -1695.053661643365
+        },
+        "F1": {
+          "net_pct": -10.182178515747186,
+          "max_dd_pct": 12.236049971768328,
+          "end_equity": 89817.82148425281,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 10,
+          "win_rate_pct": 80.0,
+          "profit_factor": 0.3366055210168633,
+          "realized_pnl": -319.9464761306777
+        },
+        "F2": {
+          "net_pct": -3.5021535252545477,
+          "max_dd_pct": 5.828460509008308,
+          "end_equity": 86686.84960502328,
+          "start_equity": 89832.93697410147,
+          "trades": 27,
+          "closed": 16,
+          "win_rate_pct": 68.75,
+          "profit_factor": 0.2901770277075153,
+          "realized_pnl": -1379.3052357128502
+        },
+        "F3": {
+          "net_pct": -3.4261209727555086,
+          "max_dd_pct": 7.73305954468896,
+          "end_equity": 83775.74488898701,
+          "start_equity": 86747.83050326994,
+          "trades": 14,
+          "closed": 17,
+          "win_rate_pct": 82.35294117647058,
+          "profit_factor": 1.3516716164564313,
+          "realized_pnl": 134.59817746906748
+        },
+        "F4": {
+          "net_pct": -1.787525249666444,
+          "max_dd_pct": 2.5597650986804537,
+          "end_equity": 82271.93228610531,
+          "start_equity": 83769.33021517808,
+          "trades": 18,
+          "closed": 16,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.26248451865109723,
+          "realized_pnl": -1912.8610924692916
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -18.165769978700354,
+          "max_dd_pct": 19.23364830795248,
+          "end_equity": 81834.23002129965,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 59,
+          "win_rate_pct": 69.49152542372882,
+          "profit_factor": 0.3148172832497455,
+          "realized_pnl": -3763.31603476285
+        },
+        "is": {
+          "net_pct": -13.552484260749043,
+          "max_dd_pct": 15.589971376651418,
+          "end_equity": 86447.51573925096,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 23,
+          "win_rate_pct": 56.52173913043478,
+          "profit_factor": 0.22586022137334444,
+          "realized_pnl": -1926.1370973443509
+        },
+        "oos": {
+          "net_pct": -5.411428796210149,
+          "max_dd_pct": 7.74730823845383,
+          "end_equity": 81834.23002129965,
+          "start_equity": 86515.98071503677,
+          "trades": 45,
+          "closed": 36,
+          "win_rate_pct": 77.77777777777779,
+          "profit_factor": 0.38848904055959094,
+          "realized_pnl": -1837.1789374184991
+        },
+        "F1": {
+          "net_pct": -10.419107285288298,
+          "max_dd_pct": 12.460732652564941,
+          "end_equity": 89580.8927147117,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 10,
+          "win_rate_pct": 60.0,
+          "profit_factor": 0.23203718021406913,
+          "realized_pnl": -375.95611806817533
+        },
+        "F2": {
+          "net_pct": -3.6051313680595,
+          "max_dd_pct": 5.83043715070832,
+          "end_equity": 86362.03052551177,
+          "start_equity": 89591.93757010387,
+          "trades": 27,
+          "closed": 16,
+          "win_rate_pct": 62.5,
+          "profit_factor": 0.2615379737711806,
+          "realized_pnl": -1475.8532778909732
+        },
+        "F3": {
+          "net_pct": -3.5038919852620642,
+          "max_dd_pct": 7.74730823845383,
+          "end_equity": 83394.60648660638,
+          "start_equity": 86422.76688907438,
+          "trades": 14,
+          "closed": 17,
+          "win_rate_pct": 76.47058823529412,
+          "profit_factor": 1.154890181005392,
+          "realized_pnl": 60.79972275445368
+        },
+        "F4": {
+          "net_pct": -1.863557658859849,
+          "max_dd_pct": 2.5958589301318824,
+          "end_equity": 81834.23002129965,
+          "start_equity": 83388.21753577428,
+          "trades": 18,
+          "closed": 16,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.24484574656206748,
+          "realized_pnl": -1972.306361558155
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "risk_off_trim": 13,
+        "profit_max_lifetime": 22,
+        "trailing_take_profit": 14,
+        "exit_15m_weakness": 1,
+        "partial_stop": 25,
+        "exit_volume_climax": 1,
+        "trailing_stop": 2,
+        "exit_btc_rs": 1,
+        "rsi_sell_30": 4,
+        "exit_1h_rsi_rollover": 2,
+        "rsi_sell_20": 2,
+        "stop_loss": 2
+      },
+      "trims_0.70": 13,
+      "entries_0.70": 96
+    },
+    "B4": {
+      "0.70": {
+        "full": {
+          "net_pct": -13.135625242763682,
+          "max_dd_pct": 14.330617942926663,
+          "end_equity": 86864.37475723632,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 63,
+          "win_rate_pct": 71.42857142857143,
+          "profit_factor": 0.3519151609353596,
+          "realized_pnl": -3543.8418459010795
+        },
+        "is": {
+          "net_pct": -9.624370933083526,
+          "max_dd_pct": 11.118607201385894,
+          "end_equity": 90375.62906691647,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 28,
+          "win_rate_pct": 57.14285714285714,
+          "profit_factor": 0.23324309738008905,
+          "realized_pnl": -2113.7602807422395
+        },
+        "oos": {
+          "net_pct": -3.9247216744736857,
+          "max_dd_pct": 6.00380089623898,
+          "end_equity": 86864.37475723632,
+          "start_equity": 90412.82655764866,
+          "trades": 45,
+          "closed": 35,
+          "win_rate_pct": 82.85714285714286,
+          "profit_factor": 0.4725713132765973,
+          "realized_pnl": -1430.0815651588402
+        },
+        "F1": {
+          "net_pct": -7.578584079177764,
+          "max_dd_pct": 8.719162202344217,
+          "end_equity": 92421.41592082224,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 19,
+          "win_rate_pct": 42.10526315789473,
+          "profit_factor": 0.059250650523852366,
+          "realized_pnl": -2577.5524843509374
+        },
+        "F2": {
+          "net_pct": -2.3682504648362968,
+          "max_dd_pct": 3.8366998160974517,
+          "end_equity": 90238.64471639054,
+          "start_equity": 92427.5608559996,
+          "trades": 27,
+          "closed": 12,
+          "win_rate_pct": 91.66666666666666,
+          "profit_factor": 33.441359290084456,
+          "realized_pnl": 547.0014569655568
+        },
+        "F3": {
+          "net_pct": -2.7197329117255586,
+          "max_dd_pct": 6.00380089623898,
+          "end_equity": 87834.78670902576,
+          "start_equity": 90290.44567622576,
+          "trades": 14,
+          "closed": 17,
+          "win_rate_pct": 82.35294117647058,
+          "profit_factor": 1.3516716164564313,
+          "realized_pnl": 134.59817746906748
+        },
+        "F4": {
+          "net_pct": -1.1016483792423704,
+          "max_dd_pct": 1.8081302550677092,
+          "end_equity": 86864.37475723632,
+          "start_equity": 87831.97427833012,
+          "trades": 18,
+          "closed": 15,
+          "win_rate_pct": 80.0,
+          "profit_factor": 0.2923516413245489,
+          "realized_pnl": -1647.8889959847668
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -13.591743298431902,
+          "max_dd_pct": 14.669294381724567,
+          "end_equity": 86408.2567015681,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 63,
+          "win_rate_pct": 65.07936507936508,
+          "profit_factor": 0.30794692003097796,
+          "realized_pnl": -3885.853283233364
+        },
+        "is": {
+          "net_pct": -9.91950117817958,
+          "max_dd_pct": 11.375840998356187,
+          "end_equity": 90080.49882182042,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 28,
+          "win_rate_pct": 46.42857142857143,
+          "profit_factor": 0.19528361557043536,
+          "realized_pnl": -2315.7122764235896
+        },
+        "oos": {
+          "net_pct": -4.116057932754657,
+          "max_dd_pct": 6.017898063138607,
+          "end_equity": 86408.2567015681,
+          "start_equity": 90117.54714983271,
+          "trades": 45,
+          "closed": 35,
+          "win_rate_pct": 80.0,
+          "profit_factor": 0.4263883283781694,
+          "realized_pnl": -1570.1410068097741
+        },
+        "F1": {
+          "net_pct": -7.8259533171485485,
+          "max_dd_pct": 8.957947677036703,
+          "end_equity": 92174.04668285145,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 19,
+          "win_rate_pct": 31.57894736842105,
+          "profit_factor": 0.03977579652201646,
+          "realized_pnl": -2742.2579523134496
+        },
+        "F2": {
+          "net_pct": -2.469807992723727,
+          "max_dd_pct": 3.8534888753812995,
+          "end_equity": 89899.58286380807,
+          "start_equity": 92176.15695568515,
+          "trades": 27,
+          "closed": 12,
+          "win_rate_pct": 83.33333333333334,
+          "profit_factor": 23.95127190368505,
+          "realized_pnl": 500.8733772750623
+        },
+        "F3": {
+          "net_pct": -2.794632317295187,
+          "max_dd_pct": 6.017898063138607,
+          "end_equity": 87437.37146360785,
+          "start_equity": 89951.17610070527,
+          "trades": 14,
+          "closed": 17,
+          "win_rate_pct": 76.47058823529412,
+          "profit_factor": 1.154890181005392,
+          "realized_pnl": 60.79972275445368
+        },
+        "F4": {
+          "net_pct": -1.1738075747406373,
+          "max_dd_pct": 1.8375790001543202,
+          "end_equity": 86408.2567015681,
+          "start_equity": 87434.57031081841,
+          "trades": 18,
+          "closed": 15,
+          "win_rate_pct": 80.0,
+          "profit_factor": 0.27273058233099345,
+          "realized_pnl": -1705.26843094943
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "risk_off_trim": 11,
+        "profit_max_lifetime": 22,
+        "trailing_take_profit": 14,
+        "exit_15m_weakness": 1,
+        "partial_stop": 14,
+        "exit_volume_climax": 1,
+        "trailing_stop": 2,
+        "exit_btc_rs": 1,
+        "rsi_sell_30": 4,
+        "exit_1h_rsi_rollover": 2,
+        "rsi_sell_20": 2,
+        "stop_loss": 2
+      },
+      "trims_0.70": 11,
+      "entries_0.70": 96
+    },
+    "B0": {
+      "0.70": {
+        "full": {
+          "net_pct": -21.9377737587924,
+          "max_dd_pct": 23.77039610336961,
+          "end_equity": 78062.2262412076,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 57,
+          "win_rate_pct": 78.94736842105263,
+          "profit_factor": 0.32795985912361275,
+          "realized_pnl": -3943.255976836992
+        },
+        "is": {
+          "net_pct": -16.476229583624182,
+          "max_dd_pct": 19.22218475446175,
+          "end_equity": 83523.77041637582,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 19,
+          "win_rate_pct": 84.21052631578947,
+          "profit_factor": 1.12301523845686,
+          "realized_pnl": 70.43363494296159
+        },
+        "oos": {
+          "net_pct": -6.633722242024276,
+          "max_dd_pct": 10.11449195647438,
+          "end_equity": 78062.2262412076,
+          "start_equity": 83608.58772110491,
+          "trades": 45,
+          "closed": 38,
+          "win_rate_pct": 76.31578947368422,
+          "profit_factor": 0.241989217370105,
+          "realized_pnl": -4013.689611779954
+        },
+        "F1": {
+          "net_pct": -12.233116834114078,
+          "max_dd_pct": 15.09473218466481,
+          "end_equity": 87766.88316588593,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 8,
+          "win_rate_pct": 100.0,
+          "profit_factor": null,
+          "realized_pnl": 162.34043801593617
+        },
+        "F2": {
+          "net_pct": -4.7665522545448535,
+          "max_dd_pct": 7.98791709948833,
+          "end_equity": 83596.29216467061,
+          "start_equity": 87780.39033944363,
+          "trades": 27,
+          "closed": 14,
+          "win_rate_pct": 78.57142857142857,
+          "profit_factor": 0.9848093719260013,
+          "realized_pnl": -8.697549716115532
+        },
+        "F3": {
+          "net_pct": -5.065700481086511,
+          "max_dd_pct": 10.11449195647438,
+          "end_equity": 79429.00145708752,
+          "start_equity": 83667.33821137334,
+          "trades": 14,
+          "closed": 19,
+          "win_rate_pct": 73.68421052631578,
+          "profit_factor": 0.1915086120952022,
+          "realized_pnl": -2184.037772667521
+        },
+        "F4": {
+          "net_pct": -1.7071020536587933,
+          "max_dd_pct": 2.8352014561459695,
+          "end_equity": 78062.2262412076,
+          "start_equity": 79417.97207344758,
+          "trades": 18,
+          "closed": 16,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.26248451865109723,
+          "realized_pnl": -1912.8610924692916
+        }
+      },
+      "1.10": {
+        "full": {
+          "net_pct": -22.358595013851414,
+          "max_dd_pct": 24.071218833278355,
+          "end_equity": 77641.40498614858,
+          "start_equity": 100000.0,
+          "trades": 96,
+          "closed": 57,
+          "win_rate_pct": 71.9298245614035,
+          "profit_factor": 0.29206912549827063,
+          "realized_pnl": -4191.100364935162
+        },
+        "is": {
+          "net_pct": -16.743883731475286,
+          "max_dd_pct": 19.446923035071244,
+          "end_equity": 83256.11626852471,
+          "start_equity": 100000.0,
+          "trades": 51,
+          "closed": 19,
+          "win_rate_pct": 68.42105263157895,
+          "profit_factor": 0.9614568010493818,
+          "realized_pnl": -22.52815067886226
+        },
+        "oos": {
+          "net_pct": -6.838430387552174,
+          "max_dd_pct": 10.128727657272126,
+          "end_equity": 77641.40498614858,
+          "start_equity": 83340.59345407861,
+          "trades": 45,
+          "closed": 38,
+          "win_rate_pct": 73.68421052631578,
+          "profit_factor": 0.2187423754257675,
+          "realized_pnl": -4168.5722142563
+        },
+        "F1": {
+          "net_pct": -12.46182129787875,
+          "max_dd_pct": 15.30795148968557,
+          "end_equity": 87538.17870212125,
+          "start_equity": 100000.0,
+          "trades": 37,
+          "closed": 8,
+          "win_rate_pct": 75.0,
+          "profit_factor": 96.51785464787665,
+          "realized_pnl": 112.4168574617378
+        },
+        "F2": {
+          "net_pct": -4.870212717143508,
+          "max_dd_pct": 7.989417177310354,
+          "end_equity": 83283.86628547209,
+          "start_equity": 87547.6216906046,
+          "trades": 27,
+          "closed": 14,
+          "win_rate_pct": 71.42857142857143,
+          "profit_factor": 0.8960811768495229,
+          "realized_pnl": -60.617306755397806
+        },
+        "F3": {
+          "net_pct": -5.145885694311259,
+          "max_dd_pct": 10.128727657272126,
+          "end_equity": 79065.29358725651,
+          "start_equity": 83354.62743603383,
+          "trades": 14,
+          "closed": 19,
+          "win_rate_pct": 68.42105263157895,
+          "profit_factor": 0.1664266340365886,
+          "realized_pnl": -2270.5935540833475
+        },
+        "F4": {
+          "net_pct": -1.787256727126274,
+          "max_dd_pct": 2.8734316291332362,
+          "end_equity": 77641.40498614858,
+          "start_equity": 79054.30843167688,
+          "trades": 18,
+          "closed": 16,
+          "win_rate_pct": 75.0,
+          "profit_factor": 0.24484574656206748,
+          "realized_pnl": -1972.306361558155
+        }
+      },
+      "skipped_cash_0.70": 0,
+      "exits_0.70": {
+        "profit_max_lifetime": 22,
+        "trailing_take_profit": 14,
+        "exit_15m_weakness": 2,
+        "partial_stop": 25,
+        "exit_volume_climax": 1,
+        "trailing_stop": 2,
+        "exit_btc_rs": 1,
+        "stop_loss": 5,
+        "rsi_sell_30": 4,
+        "exit_1h_rsi_rollover": 2,
+        "rsi_sell_20": 2
+      },
+      "trims_0.70": null,
+      "entries_0.70": 96
+    }
+  },
+  "verdict_a": {
+    "A0": {
+      "pass": false,
+      "reason": "baseline"
+    },
+    "A1": {
+      "pass": true,
+      "full_0.70": true,
+      "oos_0.70": true,
+      "folds": 4,
+      "stress_1.10": true
+    },
+    "A2": {
+      "pass": true,
+      "full_0.70": true,
+      "oos_0.70": true,
+      "folds": 4,
+      "stress_1.10": true
+    },
+    "A3": {
+      "pass": true,
+      "full_0.70": true,
+      "oos_0.70": true,
+      "folds": 4,
+      "stress_1.10": true
+    },
+    "A4": {
+      "pass": true,
+      "full_0.70": true,
+      "oos_0.70": true,
+      "folds": 4,
+      "stress_1.10": true
+    },
+    "A5": {
+      "pass": true,
+      "full_0.70": true,
+      "oos_0.70": true,
+      "folds": 4,
+      "stress_1.10": true
+    }
+  },
+  "verdict_b": {
+    "B0": {
+      "pass": false,
+      "reason": "baseline"
+    },
+    "B1": {
+      "pass": false,
+      "full_0.70": true,
+      "oos_0.70": false,
+      "folds_worse": 1,
+      "stress_1.10": false
+    },
+    "B2": {
+      "pass": true,
+      "full_0.70": true,
+      "oos_0.70": true,
+      "folds_worse": 0,
+      "stress_1.10": true
+    },
+    "B3": {
+      "pass": true,
+      "full_0.70": true,
+      "oos_0.70": true,
+      "folds_worse": 1,
+      "stress_1.10": true
+    },
+    "B4": {
+      "pass": true,
+      "full_0.70": true,
+      "oos_0.70": true,
+      "folds_worse": 0,
+      "stress_1.10": true
+    }
+  },
+  "best_a": "A2",
+  "best_b": "B4",
+  "combined": {
+    "0.70": {
+      "full": {
+        "net_pct": -10.522452794356719,
+        "max_dd_pct": 10.905557085212783,
+        "end_equity": 89477.54720564328,
+        "start_equity": 100000.0,
+        "trades": 21,
+        "closed": 12,
+        "win_rate_pct": 50.0,
+        "profit_factor": 0.04780192969583147,
+        "realized_pnl": -3684.3126212854063
+      },
+      "is": {
+        "net_pct": -8.510316499065285,
+        "max_dd_pct": 9.61263645104717,
+        "end_equity": 91489.68350093471,
+        "start_equity": 100000.0,
+        "trades": 17,
+        "closed": 8,
+        "win_rate_pct": 37.5,
+        "profit_factor": 0.03734488980121013,
+        "realized_pnl": -1898.5528500659577
+      },
+      "oos": {
+        "net_pct": -2.2324791781890063,
+        "max_dd_pct": 3.1381539987982645,
+        "end_equity": 89477.54720564328,
+        "start_equity": 91520.72841114909,
+        "trades": 4,
+        "closed": 4,
+        "win_rate_pct": 75.0,
+        "profit_factor": 0.05867314628777964,
+        "realized_pnl": -1785.7597712194483
+      },
+      "F1": {
+        "net_pct": -7.038191374913849,
+        "max_dd_pct": 8.135516719215035,
+        "end_equity": 92961.80862508615,
+        "start_equity": 100000.0,
+        "trades": 17,
+        "closed": 8,
+        "win_rate_pct": 37.5,
+        "profit_factor": 0.03734488980121013,
+        "realized_pnl": -1898.5528500659577
+      },
+      "F2": {
+        "net_pct": -1.5254450397204855,
+        "max_dd_pct": 2.7069027987595655,
+        "end_equity": 91552.36814058259,
+        "start_equity": 92970.58329180666,
+        "trades": 0,
+        "closed": 0,
+        "win_rate_pct": null,
+        "profit_factor": null,
+        "realized_pnl": 0
+      },
+      "F3": {
+        "net_pct": -1.5786938871362288,
+        "max_dd_pct": 3.0721452998840064,
+        "end_equity": 90125.88355721372,
+        "start_equity": 91571.51750644586,
+        "trades": 2,
+        "closed": 2,
+        "win_rate_pct": 100.0,
+        "profit_factor": null,
+        "realized_pnl": 103.03530487259536
+      },
+      "F4": {
+        "net_pct": -0.7175099877600788,
+        "max_dd_pct": 1.061226026945148,
+        "end_equity": 89477.54720564328,
+        "start_equity": 90124.19732282314,
+        "trades": 2,
+        "closed": 2,
+        "win_rate_pct": 50.0,
+        "profit_factor": 0.004360186101221209,
+        "realized_pnl": -1888.795076092044
+      },
+      "_trims": 5,
+      "_entries": 21
+    },
+    "1.10": {
+      "full": {
+        "net_pct": -10.737670009707578,
+        "max_dd_pct": 11.041896389022208,
+        "end_equity": 89262.32999029242,
+        "start_equity": 100000.0,
+        "trades": 21,
+        "closed": 12,
+        "win_rate_pct": 33.33333333333333,
+        "profit_factor": 0.029588699905652847,
+        "realized_pnl": -3847.240617125381
+      },
+      "is": {
+        "net_pct": -8.70210130210488,
+        "max_dd_pct": 9.72590209931787,
+        "end_equity": 91297.89869789511,
+        "start_equity": 100000.0,
+        "trades": 17,
+        "closed": 8,
+        "win_rate_pct": 25.0,
+        "profit_factor": 0.015666109556767886,
+        "realized_pnl": -2023.398316923028
+      },
+      "oos": {
+        "net_pct": -2.2626911713582554,
+        "max_dd_pct": 3.1617803188294005,
+        "end_equity": 89262.32999029242,
+        "start_equity": 91328.81911736683,
+        "trades": 4,
+        "closed": 4,
+        "win_rate_pct": 50.0,
+        "profit_factor": 0.04458090871388988,
+        "realized_pnl": -1823.8423002023528
+      },
+      "F1": {
+        "net_pct": -7.23587943065187,
+        "max_dd_pct": 8.25349471787308,
+        "end_equity": 92764.12056934813,
+        "start_equity": 100000.0,
+        "trades": 17,
+        "closed": 8,
+        "win_rate_pct": 25.0,
+        "profit_factor": 0.015666109556767886,
+        "realized_pnl": -2023.398316923028
+      },
+      "F2": {
+        "net_pct": -1.5225660585404976,
+        "max_dd_pct": 2.7017944852780573,
+        "end_equity": 91360.33197082009,
+        "start_equity": 92772.8600494706,
+        "trades": 0,
+        "closed": 0,
+        "win_rate_pct": null,
+        "profit_factor": null,
+        "realized_pnl": 0
+      },
+      "F3": {
+        "net_pct": -1.6010448760586882,
+        "max_dd_pct": 3.0662897694991615,
+        "end_equity": 89916.37927304578,
+        "start_equity": 91379.40454732365,
+        "trades": 2,
+        "closed": 2,
+        "win_rate_pct": 50.0,
+        "profit_factor": 56.14945824469253,
+        "realized_pnl": 79.43378355802679
+      },
+      "F4": {
+        "net_pct": -0.7255429998050067,
+        "max_dd_pct": 1.0638929915078805,
+        "end_equity": 89262.32999029242,
+        "start_equity": 89914.69980049056,
+        "trades": 2,
+        "closed": 2,
+        "win_rate_pct": 50.0,
+        "profit_factor": 0.002216704349595387,
+        "realized_pnl": -1903.2760837603796
+      },
+      "_trims": 5,
+      "_entries": 21
+    }
+  },
+  "a0_daily": [
+    {
+      "date": "2026-11-04",
+      "equity": 99776.7
+    },
+    {
+      "date": "2026-11-05",
+      "equity": 95763.23
+    },
+    {
+      "date": "2026-11-06",
+      "equity": 96655.7
+    },
+    {
+      "date": "2026-11-07",
+      "equity": 95920.76
+    },
+    {
+      "date": "2026-11-08",
+      "equity": 94212.72
+    },
+    {
+      "date": "2026-11-09",
+      "equity": 94546.92
+    },
+    {
+      "date": "2026-11-10",
+      "equity": 93092.06
+    },
+    {
+      "date": "2026-11-11",
+      "equity": 92982.85
+    },
+    {
+      "date": "2026-11-12",
+      "equity": 91920.08
+    },
+    {
+      "date": "2026-11-13",
+      "equity": 90583.68
+    },
+    {
+      "date": "2026-11-14",
+      "equity": 85643.3
+    },
+    {
+      "date": "2026-11-15",
+      "equity": 87766.88
+    },
+    {
+      "date": "2026-11-16",
+      "equity": 86641.87
+    },
+    {
+      "date": "2026-11-17",
+      "equity": 87731.36
+    },
+    {
+      "date": "2026-11-18",
+      "equity": 86601.33
+    },
+    {
+      "date": "2026-11-19",
+      "equity": 86009.57
+    },
+    {
+      "date": "2026-11-20",
+      "equity": 82935.19
+    },
+    {
+      "date": "2026-11-21",
+      "equity": 83299.78
+    },
+    {
+      "date": "2026-11-22",
+      "equity": 83834.99
+    },
+    {
+      "date": "2026-11-23",
+      "equity": 84161.81
+    },
+    {
+      "date": "2026-11-24",
+      "equity": 82872.89
+    },
+    {
+      "date": "2026-11-25",
+      "equity": 83523.77
+    },
+    {
+      "date": "2026-11-26",
+      "equity": 83537.18
+    },
+    {
+      "date": "2026-11-27",
+      "equity": 83596.29
+    },
+    {
+      "date": "2026-11-28",
+      "equity": 83061.2
+    },
+    {
+      "date": "2026-11-29",
+      "equity": 83239.95
+    },
+    {
+      "date": "2026-11-30",
+      "equity": 84050.61
+    },
+    {
+      "date": "2026-12-01",
+      "equity": 83989.82
+    },
+    {
+      "date": "2026-12-02",
+      "equity": 83320.79
+    },
+    {
+      "date": "2026-12-03",
+      "equity": 82534.54
+    },
+    {
+      "date": "2026-12-04",
+      "equity": 78078.11
+    },
+    {
+      "date": "2026-12-05",
+      "equity": 77510.73
+    },
+    {
+      "date": "2026-12-06",
+      "equity": 79074.55
+    },
+    {
+      "date": "2026-12-07",
+      "equity": 78947.82
+    },
+    {
+      "date": "2026-12-08",
+      "equity": 78871.13
+    },
+    {
+      "date": "2026-12-09",
+      "equity": 79429.0
+    },
+    {
+      "date": "2026-12-10",
+      "equity": 78264.86
+    },
+    {
+      "date": "2026-12-11",
+      "equity": 78686.77
+    },
+    {
+      "date": "2026-12-12",
+      "equity": 78629.21
+    },
+    {
+      "date": "2026-12-13",
+      "equity": 78939.84
+    },
+    {
+      "date": "2026-12-14",
+      "equity": 77579.62
+    },
+    {
+      "date": "2026-12-15",
+      "equity": 77743.8
+    },
+    {
+      "date": "2026-12-16",
+      "equity": 77775.18
+    },
+    {
+      "date": "2026-12-17",
+      "equity": 78505.6
+    },
+    {
+      "date": "2026-12-18",
+      "equity": 79169.15
+    },
+    {
+      "date": "2026-12-19",
+      "equity": 79662.37
+    },
+    {
+      "date": "2026-12-20",
+      "equity": 79212.54
+    },
+    {
+      "date": "2026-12-21",
+      "equity": 78253.94
+    },
+    {
+      "date": "2026-12-22",
+      "equity": 78062.23
+    }
+  ],
+  "risk_on_spans_utc": [
+    [
+      "2026-11-05T00:00:00+00:00",
+      "2026-11-06T00:00:00+00:00"
+    ]
+  ]
+}

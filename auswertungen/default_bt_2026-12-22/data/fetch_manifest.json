@@ -1,0 +1,294 @@
+{
+"ADA/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"ALGO/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"APT/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"AKT/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"AVAX/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"ARB/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"BNB/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"ARIA/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"BCH/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"BERA/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"BTC/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"BSV/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"CC/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"CFX/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"DASH/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"ETH/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"DOT/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"FARTCOIN/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"DRV/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"ELSA/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"EUL/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"FF/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"GRAM/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"FIL/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"FLOCK/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"FLOKI/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"GT/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"HBAR/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"HNT/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"INJ/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"LAB/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"ICP/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"LIT/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"LTC/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"JELLYJELLY/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"KAS/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"LIGHT/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"MAGMA/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"MON/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"MNT/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"NEAR/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"MPLX/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"NIGHT/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"NVDAON/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"NVDAX/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"O/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"ONDO/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"OKB/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"OP/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"PEARL/USDT": {
+"n": 5767,
+"status": "fetch"
+},
+"PEAQ/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"PEPE/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"PI/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"PUMP/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"PIEVERSE/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"POWER/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"PONS/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"SHIB/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"Q/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"SOL/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"SUI/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"TAO/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"QNT/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"RENDER/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"UNI/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"VVV/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"XAUT/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"XLM/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"XRP/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"TRUMP/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"ZEC/USDT": {
+"n": 7163,
+"status": "cache+tail"
+},
+"WLFI/USDT": {
+"n": 7067,
+"status": "fetch"
+},
+"XPL/USDT": {
+"n": 7067,
+"status": "fetch"
+}
+}

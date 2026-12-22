@@ -1,0 +1,53 @@
+{
+  "ok": true,
+  "tenant_id": "default",
+  "ledger_scope": "demo",
+  "as_of": "2026-12-22T14:28:52.011131+00:00",
+  "date": "2026-12-22",
+  "nav": 66943.42,
+  "cash": 20291.33,
+  "positions_mtm": 46652.09,
+  "initial_capital": 100000,
+  "return_pct": -33.06,
+  "peak_nav": 101542.16,
+  "peak_source": "trade_history_live",
+  "peak_candidates": {
+    "nav_curve": 100753.17,
+    "initial_capital": 100000,
+    "trade_history_demo": 100000,
+    "trade_history_live": 101542.16
+  },
+  "peak_equity_by_scope": {
+    "demo": {
+      "peak_equity": 100000,
+      "peak_equity_at": "2026-11-04T09:59:50.947632+00:00"
+    },
+    "live": {
+      "peak_equity": 101542.16,
+      "peak_equity_at": "2026-11-04T15:14:08.406171+00:00"
+    }
+  },
+  "current_drawdown_pct": 34.07,
+  "max_drawdown_pct": 35.19,
+  "max_drawdown_curve_pct": 35.19,
+  "ledger_epoch": {
+    "epoch_id": "e20261104T095950Z",
+    "started_at": "2026-11-04T09:59:50.947632+00:00"
+  },
+  "nav_points": 49,
+  "first_date": "2026-11-04",
+  "open_positions": 48,
+  "locked_lots": 0,
+  "notes": "read-only. nav/cash = newest portfolio_nav_daily point (bot writes it each cycle). peak_nav = max(nav curve, initial_capital, trade_history peak_equity :demo and :live), all counted only from the current ledger epoch start (pre_epoch holds the older values). max_drawdown_pct = max(daily-curve drawdown seeded at initial_capital, current drawdown vs peak_nav). peak_equity_by_scope.live is the HWM the risk throttle uses on live dry-run (shadow) tenants.",
+  "peak_scope_mismatch": true,
+  "pre_epoch": {
+    "peak_nav": 118949.22,
+    "max_drawdown_pct": 14.57,
+    "initial_capital": 100000,
+    "last_nav": 102417.29,
+    "nav_points": 99,
+    "first_date": "2026-07-28",
+    "last_date": "2026-11-03",
+    "trade_history_peaks_before_epoch": {}
+  }
+}

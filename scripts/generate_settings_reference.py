@@ -42,6 +42,15 @@ EFFECTS: dict[str, str] = {
     "multi_tenant": "Tenant routing / overlays (structure depends on deploy).",
     "rule_switches": "Per-tenant feature rule switches (see specs/tenant-rule-switches).",
     "entry_sensor_15m": "15m volume sensor. shared_watchlist.mode is off, shadow (log only; candle fetches capped), or on.",
+    "risk.risk_off_exposure_limit.enabled": (
+        "When true, mode is shadow, and the active tenant is listed in tenants, "
+        "log one summary per closed eval bar (reason, invested ratio, cash, "
+        "would-trim count, unpriced count), including a skip or an empty plan, "
+        "plus one would-trim line per chosen lot. No sell is placed. "
+        "Missing candles log regime_unknown and retry inside the slack window. "
+        "Missing or empty tenants is off. "
+        "Kill: enabled false or tenants []. places_real_orders true always skips."
+    ),
 }
 
 FEATURE_SECTIONS = [
@@ -60,6 +69,7 @@ FEATURE_SECTIONS = [
     ("sandbox", "Sandbox block"),
     ("mcp", "MCP block"),
     ("memory", "Memory/RAG block"),
+    ("risk.risk_off_exposure_limit.enabled", "RISK_OFF exposure limit"),
 ]
 
 
@@ -178,6 +188,13 @@ def main() -> None:
         "\n## Nested keys worth opening in code\n"
         "- `architecture.*` — rebuy cooldowns, runtime knobs (`core/config.py`).\n"
         "- `risk.*` / `costs.*` — money path (Jens for live).\n"
+        "- `risk.risk_off_exposure_limit` — RISK_OFF long invested-ratio shadow "
+        "(`risk/risk_off_exposure.py`). Logs one summary per boundary "
+        "(including unpriced count) and a would-trim per chosen lot. "
+        "Places no sell. Missing candles log regime_unknown and retry "
+        "inside the slack window. "
+        "Runs only when enabled, mode is shadow, and the tenant is listed. "
+        "Kill: enabled false or tenants []. Numbers live only in this block.\n"
         "- `volatile_altcoin.*` / `stable_altcoin.*` / `mid_cap_defaults.*` — profile overlays.\n"
         "- `rule_switches` — tenant feature switches.\n"
         "- `entry_sensor_15m.shared_watchlist` — off and shadow keep the default-tenant poll; "
