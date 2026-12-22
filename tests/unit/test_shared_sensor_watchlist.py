@@ -10,6 +10,8 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from core.tenant_context import DEFAULT_TENANT, current_tenant_context
+# Captured at import, before the autouse offline stub replaces the name.
+from data.cmc_market_cap import resolve_market_cap_usd as _REAL_RESOLVE_MARKET_CAP
 from services.eval_queue_runtime import enqueue_eval_for_watchers
 from services.shared_sensor_watchlist import (
     rank_shared_candidates,
@@ -260,7 +262,7 @@ def _arm_shared_poll(monkeypatch, cfg, *, buys: list, enqueued: list):
     monkeypatch.setattr("services.eval_queue_runtime.enqueue_entry_15m_eval", _enqueue)
     monkeypatch.setattr(
         "data.cmc_market_cap.resolve_market_cap_usd",
-        lambda symbol, coin=None: 50_000_000,
+        lambda symbol, coin=None, **_k: 50_000_000,
     )
 
     class _Market:
@@ -327,7 +329,7 @@ def test_shadow_matches_off_enqueue_and_watch(monkeypatch, tmp_path):
     monkeypatch.setattr(entry_sensor_loop, "_has_open_position", lambda *_a, **_k: False)
     monkeypatch.setattr(
         "data.cmc_market_cap.resolve_market_cap_usd",
-        lambda symbol, coin=None: 50_000_000,
+        lambda symbol, coin=None, **_k: 50_000_000,
     )
     monkeypatch.setattr(
         "services.market_policy_fusion.get_global_market_bias",
@@ -625,8 +627,16 @@ def test_shared_watch_resolves_market_cap_and_rejects_bad_caps(monkeypatch, tmp_
                 _calls.append(symbol)
                 return 100_000_000.0
 
-            def _resolve(symbol, coin=None, _calls=resolve_calls, _mcap=mcap):
-                _calls.append((symbol, coin))
+            def _resolve(
+                symbol,
+                coin=None,
+                *,
+                fail_namespace="shared",
+                timeout=None,
+                _calls=resolve_calls,
+                _mcap=mcap,
+            ):
+                _calls.append((symbol, coin, fail_namespace, timeout))
                 return _mcap
 
             monkeypatch.setattr("data.cmc_market_cap.peek_cached_market_cap_usd", _peek)
@@ -667,12 +677,16 @@ def test_shared_watch_resolves_market_cap_and_rejects_bad_caps(monkeypatch, tmp_
 
             assert peek_calls == [], (mode, mcap, peek_calls)
             assert len(resolve_calls) == 1, (mode, mcap, resolve_calls)
-            symbol, coin = resolve_calls[0]
+            symbol, coin, fail_namespace, timeout = resolve_calls[0]
             assert symbol == "BBB/USDT"
             if mode == "shadow":
                 assert coin is None
+                assert fail_namespace == "shadow"
+                assert timeout is not None and 0 < timeout <= 30
             else:
                 assert coin == {"symbol": "BBB/USDT", "timeframe": "4h", "active": True}
+                assert fail_namespace == "shared"
+                assert timeout is None
             if rejected:
                 assert enqueued == [], (mode, mcap)
                 assert any(reason in line for line in logs), (mode, mcap, logs)
@@ -682,6 +696,147 @@ def test_shared_watch_resolves_market_cap_and_rejects_bad_caps(monkeypatch, tmp_
                 assert enqueued == []
             else:
                 assert len(enqueued) == 1, (mode, mcap, logs)
+
+
+def test_shadow_mcap_does_not_start_after_ohlcv_budget(monkeypatch, tmp_path):
+    """A candle that spends the 5s budget must not start a CMC lookup."""
+    from services import entry_sensor_loop
+
+    _isolate_watch(monkeypatch, tmp_path)
+    entry_sensor_loop.reset_poll_state_for_tests()
+    symbols = [f"T{index}/USDT" for index in range(3)]
+    cfg = _sensor_cfg("shadow", max_coins=3)
+    cfg["shared_watchlist"]["ohlcv_max_per_cycle"] = 3
+    cfg["shared_watchlist"]["ohlcv_budget_sec"] = 5
+    clock = {"t": 1_000.0, "step": 10.0}
+    fetches: list[str] = []
+    resolve_calls: list[str] = []
+    monkeypatch.setattr(entry_sensor_loop.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(
+        "services.shared_sensor_watchlist.load_rank_rows",
+        lambda *_a, **_k: [
+            {"symbol": symbol, "quote_volume_24h": 1_000_000, "relative_strength": 3 - index}
+            for index, symbol in enumerate(symbols)
+        ],
+    )
+    monkeypatch.setattr(
+        entry_sensor_loop,
+        "get_gate_prices_batch",
+        lambda rows: {symbol: 1.0 for symbol in rows},
+    )
+    monkeypatch.setattr(entry_sensor_loop, "get_bot_config", lambda: MagicMock(raw={}))
+    monkeypatch.setattr(
+        "data.cmc_market_cap.resolve_market_cap_usd",
+        lambda symbol, coin=None, **_k: resolve_calls.append(symbol),
+    )
+
+    class _Market:
+        def fetch_ohlcv(self, symbol, timeframe, limit):
+            fetches.append(symbol)
+            clock["t"] += clock["step"]
+            return object()
+
+        def compute_15m_sensor_metrics(self, *_a, **_k):
+            return dict(_SPIKE)
+
+    orch = MagicMock()
+    orch.market = _Market()
+    entry_sensor_loop._observe_shared_shadow(orch, cfg)
+    assert fetches == [symbols[0]]
+    assert resolve_calls == []
+
+
+def test_shadow_cmc_failure_does_not_block_paper_buy(monkeypatch, tmp_path):
+    """A shadow CMC miss must not deny the next paper BUY's market-cap check.
+
+    The lookup uses the shadow cache only, and its HTTP timeout stays inside
+    the committed 5s ohlcv budget. The risk manager then resolves the same
+    symbol on the shared cache and can approve.
+    """
+    from unittest.mock import MagicMock as _MagicMock
+
+    from data.cmc_market_cap import _FAIL_CACHE, _SHADOW_FAIL_CACHE
+    from risk.risk_manager import RiskManager
+    from services import entry_sensor_loop
+    from tests.unit.test_long_mcap_venue_563 import _buy, _cfg, _eval_env
+
+    assert not isinstance(_REAL_RESOLVE_MARKET_CAP, _MagicMock)
+    _isolate_watch(monkeypatch, tmp_path)
+    entry_sensor_loop.reset_poll_state_for_tests()
+    symbol = "L3/USDT"
+    cfg = _sensor_cfg("shadow", max_coins=1)
+    cfg["shared_watchlist"]["ohlcv_budget_sec"] = 5
+    calls: list[dict] = []
+
+    def _get(*_a, **kwargs):
+        calls.append(dict(kwargs))
+        resp = _MagicMock()
+        if len(calls) == 1:
+            resp.status_code = 503
+            return resp
+        resp.status_code = 200
+        resp.json.return_value = {
+            "data": {
+                "L3": {
+                    "symbol": "L3",
+                    "quote": {"USD": {"market_cap": 80_000_000}},
+                }
+            }
+        }
+        return resp
+
+    monkeypatch.setenv("CMC_API_KEY", "test-key")
+    monkeypatch.setattr("data.cmc_market_cap.requests.get", _get)
+    monkeypatch.setattr(
+        "data.cmc_market_cap.resolve_market_cap_usd",
+        _REAL_RESOLVE_MARKET_CAP,
+    )
+    monkeypatch.setattr(
+        "services.shared_sensor_watchlist.load_rank_rows",
+        lambda *_a, **_k: [
+            {"symbol": symbol, "quote_volume_24h": 2_000_000, "relative_strength": 40},
+        ],
+    )
+    monkeypatch.setattr(
+        entry_sensor_loop,
+        "get_gate_prices_batch",
+        lambda rows: {row: 1.0 for row in rows},
+    )
+    monkeypatch.setattr(entry_sensor_loop, "get_bot_config", lambda: MagicMock(raw={}))
+    monkeypatch.setattr(entry_sensor_loop, "_cycle_tenant_ids", lambda: ["default"])
+
+    class _Market:
+        def fetch_ohlcv(self, *_a, **_k):
+            return object()
+
+        def compute_15m_sensor_metrics(self, *_a, **_k):
+            return dict(_SPIKE)
+
+    orch = MagicMock()
+    orch.market = _Market()
+    logs: list[str] = []
+    monkeypatch.setattr(
+        entry_sensor_loop,
+        "log",
+        lambda message, level="INFO": logs.append(str(message)),
+    )
+    entry_sensor_loop._observe_shared_shadow(orch, cfg)
+
+    assert len(calls) == 1
+    assert calls[0]["timeout"] <= 5
+    assert calls[0]["timeout"] > 0
+    assert "L3" in _SHADOW_FAIL_CACHE
+    assert "L3" not in _FAIL_CACHE
+    assert any("market cap unknown" in line for line in logs)
+    assert not any("would_fan_out" in line for line in logs)
+
+    rm = RiskManager(_cfg())
+    with _eval_env(rm, patch_mcap=False):
+        dec = rm.evaluate(_buy(symbol=symbol, source="auto"), "4h", source="auto")
+    assert len(calls) == 2, calls
+    assert calls[1]["timeout"] == 12
+    assert dec.approved is True, f"{dec.code}: {dec.message}"
+    assert dec.code != "long_mcap"
 
 
 _SET = settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])

@@ -382,7 +382,7 @@ def test_t7_active_decisions_ignore_open_shadow(logs, monkeypatch):
         )
         monkeypatch.setattr(
             "data.cmc_market_cap.resolve_market_cap_usd",
-            lambda symbol, coin=None: 5_000_000,
+            lambda symbol, coin=None, **_k: 5_000_000,
         )
         monkeypatch.setattr(
             "services.market_policy_fusion.get_global_market_bias",
@@ -457,7 +457,7 @@ def _assert_shadow_error_continues(logs, monkeypatch, with_control: bool):
     )
     monkeypatch.setattr(
         "data.cmc_market_cap.resolve_market_cap_usd",
-        lambda symbol, coin=None: 5_000_000,
+        lambda symbol, coin=None, **_k: 5_000_000,
     )
     monkeypatch.setattr(
         "services.market_policy_fusion.get_global_market_bias",
@@ -712,7 +712,7 @@ def test_t18_control_does_not_add_exchange_calls(logs, monkeypatch):
     )
     monkeypatch.setattr(
         "data.cmc_market_cap.resolve_market_cap_usd",
-        lambda symbol, coin=None: 5_000_000,
+        lambda symbol, coin=None, **_k: 5_000_000,
     )
     from strategies import watch_15m_state
 
@@ -917,7 +917,7 @@ def _arm_shadow_poll(monkeypatch, raw, symbols, *, spike=5.0, warnings=None):
     )
     monkeypatch.setattr(
         "data.cmc_market_cap.resolve_market_cap_usd",
-        lambda symbol, coin=None: 5_000_000,
+        lambda symbol, coin=None, **_k: 5_000_000,
     )
     monkeypatch.setattr(
         "services.market_policy_fusion.get_global_market_bias",

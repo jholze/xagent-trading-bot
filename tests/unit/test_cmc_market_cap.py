@@ -6,6 +6,9 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from data.cmc_market_cap import (
+    _CACHE,
+    _FAIL_CACHE,
+    _SHADOW_FAIL_CACHE,
     entry_sensor_mcap_bounds,
     fetch_market_cap_usd,
     passes_market_cap_filter,
@@ -69,6 +72,44 @@ class TestCMCMarketCapFilter(unittest.TestCase):
         with patch.dict(os.environ, {"CMC_API_KEY": "test-key"}), \
              patch("data.cmc_market_cap.requests.get", return_value=mock_resp):
             self.assertEqual(fetch_market_cap_usd("XAUT"), 1_200_000_000)
+
+    def test_shadow_failure_does_not_fill_shared_fail_cache(self):
+        """A shadow HTTP miss stays in the shadow map. The shared lookup still fetches."""
+        fail = MagicMock(status_code=503)
+        ok = MagicMock(status_code=200)
+        ok.json.return_value = {
+            "data": {
+                "NQX": {
+                    "symbol": "NQX",
+                    "quote": {"USD": {"market_cap": 80_000_000}},
+                }
+            }
+        }
+        with patch.dict(os.environ, {"CMC_API_KEY": "test-key"}), \
+             patch("data.cmc_market_cap.requests.get", side_effect=[fail, ok]) as mock_get:
+            self.assertIsNone(
+                fetch_market_cap_usd("NQX/USDT", fail_namespace="shadow", timeout=5)
+            )
+            self.assertNotIn("NQX", _FAIL_CACHE)
+            self.assertIn("NQX", _SHADOW_FAIL_CACHE)
+            self.assertEqual(fetch_market_cap_usd("NQX/USDT"), 80_000_000)
+        self.assertEqual(mock_get.call_count, 2)
+        self.assertEqual(mock_get.call_args_list[0].kwargs["timeout"], 5)
+        self.assertEqual(mock_get.call_args_list[1].kwargs["timeout"], 12)
+
+    def test_shadow_success_does_not_write_shared_cache(self):
+        mock_resp = MagicMock(status_code=200)
+        mock_resp.json.return_value = {
+            "data": {"NQX": {"symbol": "NQX", "quote": {"USD": {"market_cap": 0}}}}
+        }
+        with patch.dict(os.environ, {"CMC_API_KEY": "test-key"}), \
+             patch("data.cmc_market_cap.requests.get", return_value=mock_resp) as mock_get:
+            self.assertIsNone(fetch_market_cap_usd("NQX/USDT", fail_namespace="shadow"))
+            self.assertNotIn("NQX", _CACHE)
+            self.assertIsNone(fetch_market_cap_usd("NQX/USDT"))
+        # The shared lookup must not reuse the shadow zero. It fetches again.
+        self.assertEqual(mock_get.call_count, 2)
+        self.assertNotIn("NQX", _FAIL_CACHE)
 
 
 if __name__ == "__main__":
