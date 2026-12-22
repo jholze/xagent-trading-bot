@@ -1,7 +1,8 @@
 """RISK_OFF invested-ratio trim. Pure planner. No I/O and no coin names.
 
 The numbers live in ``risk.risk_off_exposure_limit``. A missing or disabled
-block trims nothing. Kill switch: ``enabled`` false.
+block trims nothing. Kill switch: ``enabled`` false. Open shorts are left
+out of the long invested ratio and are never trim candidates.
 """
 
 from __future__ import annotations
@@ -102,11 +103,12 @@ def plan_risk_off_trims(
 ) -> list[ExposureTrim]:
     """One pass: trim weakest unlocked lots until invested ratio is at the cap.
 
-    Invested ratio is gross mark (qty * price) / (cash + gross mark). A partial
-    whose slice is under ``min_sell_notional_usdt`` is skipped, not upgraded
-    to a full close. A full trim skips a lot under that floor. Locked lots and
-    lots younger than ``min_hold_hours`` are skipped. Missing entry time is
-    skipped. ``max_trims_per_pass`` is required and caps the loop.
+    Invested ratio is long mark (qty * price, side other than short) /
+    (cash + that mark). Open shorts stay out of the ratio and are not sold.
+    A partial whose slice is under ``min_sell_notional_usdt`` is skipped, not
+    upgraded to a full close. A full trim skips a lot under that floor. Locked
+    lots and lots younger than ``min_hold_hours`` are skipped. Missing entry
+    time is skipped. ``max_trims_per_pass`` is required and caps the loop.
     """
     if not section or not section.get("enabled"):
         return []
@@ -163,6 +165,8 @@ def plan_risk_off_trims(
     for _ in range(max_trims):
         gross = 0.0
         for lot in book:
+            if lot["side"] == "short":
+                continue
             if lot["qty"] > 0 and lot["price"] > 0:
                 gross += lot["qty"] * lot["price"]
         nav = free_cash + gross

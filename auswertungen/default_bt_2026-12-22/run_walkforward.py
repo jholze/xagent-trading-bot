@@ -448,10 +448,13 @@ def load_orders() -> list[dict]:
 
 
 def parse_utc(text: str) -> int:
-    t = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
-    if t.tzinfo is None:
-        t = t.replace(tzinfo=UTC)
-    return int(t.timestamp())
+    """Unix seconds for a ledger stamp. Naive values are process-local, not UTC."""
+    from core.time_utils import ledger_datetime_utc
+
+    parsed = ledger_datetime_utc(text)
+    if parsed is None:
+        raise ValueError("unparsed ledger timestamp")
+    return int(parsed.timestamp())
 
 
 def spike_from_rationale(text: str | None) -> float | None:
@@ -1734,9 +1737,10 @@ def render_report(payload: dict, allows: dict, buys: list[dict]) -> str:
     lines.append("## What is implemented")
     lines.append("")
     lines.append("Part (a) is a numeric pass and is not implemented. The best part (a) is scored on the pre-registered closed bar, which does not match the live spike rationale, so the entry_sensor_15m thresholds stay at the committed 3.0 / false / 0.3.")
-    lines.append("Part (b) B4, when it passes, is the block `risk.risk_off_exposure_limit`. Kill switch: enabled false. places_real_orders true refuses the trim. Issue #818 remains the cash-floor investigation; the block is the pre-registered part (b).")
+    lines.append("Part (b) B4, when it passes, is the block `risk.risk_off_exposure_limit` kept default-off. mode is shadow and tenants is empty, so the cycle logs a would-trim only for a listed tenant and places no sell. Kill switch: enabled false, or tenants []. places_real_orders true skips the pass. Issue #818 remains the cash-floor investigation; the block is the pre-registered part (b).")
     lines.append("The replay hysteresis clock starts at the first in-window 4h close while RISK_OFF is true. Production dates the streak from the close time of the first closed daily bar in the current consecutive RISK_OFF run. The clocks can differ by up to one 4h bar plus any pre-window streak.")
-    lines.append("Per-variant exit-reason counts are stored on the variant as exits_0.70 when this writer ran. A file produced by an older writer may omit them. The pass uses the net-return and max-drawdown columns.")
+    lines.append("Fill timestamps in this file go through core.time_utils.ledger_datetime_utc. Naive ledger stamps are process-local, not UTC. The published out/results.json was computed before that switch and is not recomputed here.")
+    lines.append("Per-variant exit-reason counts at 0.70% are stored as exits_0.70 and trims_0.70. Individual trim timestamps are not stored. The 1.10% trim counts are not stored. The pass uses the net-return and max-drawdown columns.")
     lines.append("")
     return "\n".join(lines) + "\n"
 

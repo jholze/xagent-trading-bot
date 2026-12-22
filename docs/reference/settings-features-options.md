@@ -138,19 +138,27 @@ Mongo: a tenant body that replaces `entry_sensor_15m` and omits this block falls
 
 ## RISK_OFF exposure limit (`risk.risk_off_exposure_limit`, KLTB-22 / #818)
 
-On each closed eval bar, while the configured daily regime is RISK_OFF and has been RISK_OFF for `hysteresis_hours`, trim the weakest unlocked long until gross invested ratio `(qty * price) / (cash + qty * price)` is at or under `max_exposure_pct`. One pass, weakest unrealized percent first. A partial whose slice is under `risk.min_sell_notional_usdt` is skipped, not upgraded to a full close. Locked lots (`auto_sell_blocked`) and lots younger than `min_hold_hours` are skipped. Missing entry time is skipped.
+On each closed eval bar, while the configured daily regime is RISK_OFF and has been RISK_OFF for `hysteresis_hours`, the pass picks the weakest unlocked long until the long invested ratio is at or under `max_exposure_pct`. Long mark is `qty * price` for lots whose side is not `short`. Open shorts are left out of that mark and are never trim candidates. Cash is the figure the book loader returns. One pass, weakest unrealized percent first. A partial whose slice is under `risk.min_sell_notional_usdt` is skipped, not upgraded to a full close. Locked lots (`auto_sell_blocked`) and lots younger than `min_hold_hours` are skipped. Missing entry time is skipped.
 
-The regime symbol, timeframe, bar length, and SMA length are the keys below. Python does not fill them in. A missing key, a missing candle, or unknown cash fails closed (no trim). `places_real_orders` true always skips the trim, including when `refuse_real_orders` is false. Kill switch: `enabled` false. That stops the trim and does not change `entry_sensor_15m`.
+The cycle does not place that sell. It logs one `risk_off_exposure would_trim` INFO line per chosen lot and returns. There is no apply mode. `mode` must be the exact string `shadow` (case-insensitive). Any other value, including a missing mode, is off. `_execute_trim` builds the sell for tests. `maybe_apply_risk_off_exposure_limit` does not call it, and an injected execute callable is ignored.
 
-`eval_slack_sec` is how long after the closed bar the cycle may still run the pass. Committed `update_interval` is 120 seconds; 600 seconds still binds the decision to that closed bar when a cycle overruns. The "already ran this bar" mark is process-local. A restart inside the slack window can run the pass again. A failed sell does not set the mark.
+The pass runs only when `enabled` is true, `mode` is `shadow`, and the active tenant id is in `tenants`. A missing list, an empty list, a blank tenant id, or a tenant that is not in the list is off before any candle fetch. Membership is case-insensitive. Python does not special-case a tenant name. Committed `tenants` is `[]`, so every tenant is off.
 
-Hysteresis uses the close time of the first closed regime bar in the current consecutive RISK_OFF streak (recomputed from candles). The KLTB-22 replay clock instead started at the first in-window 4h close, so a regime that was already off before the window waited about 24h from the window start. Production can trim on the first closed eval bar once the daily streak is already `hysteresis_hours` old.
+The regime symbol, timeframe, bar length, and SMA length are the keys below. Python does not fill them in. A missing key, a missing candle, or unknown cash fails closed (no log). `places_real_orders` true always skips the pass, including when `refuse_real_orders` is false. Kill switch: `enabled` false, or `tenants` set to `[]`. That does not change `entry_sensor_15m`.
+
+`eval_slack_sec` is how long after the closed bar the cycle may still run the pass. Committed `update_interval` is 120 seconds; 600 seconds still binds the decision to that closed bar when a cycle overruns. The "already ran this bar" mark is process-local. A restart inside the slack window can run the pass again. The mark is set after a shadow pass, including a pass that plans zero trims, and after a RISK_ON close. A tenant, mode, cadence, real-order, regime, or book failure does not set it. A log failure is swallowed.
+
+Ledger entry stamps go through `core.time_utils.ledger_datetime_utc`. A naive stamp is process-local wall clock (Europe/Berlin on the operator Mac, UTC on a Railway host). Aware `Z` stamps stay UTC.
+
+Hysteresis uses the close time of the first closed regime bar in the current consecutive RISK_OFF streak (recomputed from candles). The KLTB-22 replay clock instead started at the first in-window 4h close, so a regime that was already off before the window waited about 24h from the window start. Production can log a would-trim on the first closed eval bar once the daily streak is already `hysteresis_hours` old.
 
 Issue #818 is the cash-floor investigation. This block is the pre-registered part (b) exposure limit the KLTB-22 brief labels #818. It does not change `cash_policy` or `position_capacity`.
 
 | key | committed | meaning |
 | --- | --- | --- |
-| `risk.risk_off_exposure_limit.enabled` | `true` | Master switch. `false` trims nothing. |
+| `risk.risk_off_exposure_limit.enabled` | `false` | Master switch. `false` logs nothing and sells nothing. |
+| `risk.risk_off_exposure_limit.mode` | `shadow` | Only `shadow` logs a would-trim. Any other value is off. The cycle never sells. |
+| `risk.risk_off_exposure_limit.tenants` | `[]` | Tenant ids that may log. Missing or empty is off for every tenant. |
 | `risk.risk_off_exposure_limit.max_exposure_pct` | `0.35` | Gross invested-ratio cap. Must be strictly between 0 and 1. |
 | `risk.risk_off_exposure_limit.trim_fraction` | `1.0` | Fraction of the chosen lot sold each step. `1.0` is a full close. A value under 1 skips the lot when `notional * fraction` is below the min sell. |
 | `risk.risk_off_exposure_limit.min_hold_hours` | `24` | Lots younger than this are not trimmed. |
@@ -166,7 +174,7 @@ Issue #818 is the cash-floor investigation. This block is the pre-registered par
 | `risk.risk_off_exposure_limit.refuse_real_orders` | `true` | Documents the real-order refusal. The runtime also refuses when this is false and `places_real_orders` is true. |
 | `risk.risk_off_exposure_limit.min_sell_notional_usdt` | absent | Omitted. The loader copies `risk.min_sell_notional_usdt` (committed 300). If both are missing the block does not run. |
 
-Rollback: set `enabled` to false.
+Rollback: set `enabled` to false, or set `tenants` to `[]`. Neither places a sell. The cycle cannot be switched into a sell mode.
 
 ## Regenerating
 

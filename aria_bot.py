@@ -975,8 +975,6 @@ def _run_tenant_price_cycle(
             lc_signals=lc_signals,
             config_raw=bot_config.raw,
         )
-        from core.tenant_context import resolve_tenant_id
-
         coin_results = get_recent_coin_results(
             cycle_started, tenant_id=resolve_tenant_id(),
         )
@@ -1131,7 +1129,6 @@ def _run_tenant_price_cycle(
     # R15: durable cycle_summary.jsonl on volume (fail-open, no trading impact)
     try:
         from services.watchlist_quality.soak_log import log_cycle_summary
-        from core.tenant_context import resolve_tenant_id
 
         log_cycle_summary(
             config=bot_config.raw,

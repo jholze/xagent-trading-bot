@@ -1,16 +1,21 @@
 """Apply ``risk.risk_off_exposure_limit`` once per closed eval bar.
 
-Refuses when ``places_real_orders`` is true, including when
+Shadow only: a would-trim decision is logged and no sell is placed. The pass
+runs only when ``enabled`` is true, ``mode`` is ``shadow``, and the active
+tenant id is in ``tenants``. A missing or empty list is off for every tenant.
+``places_real_orders`` true skips the pass, including when
 ``refuse_real_orders`` is false. Missing candles, cash, prices, or config
-fail closed (no trim). The planner is ``risk.risk_off_exposure``.
+fail closed. The planner is ``risk.risk_off_exposure``.
+
+``_execute_trim`` builds the sell the planner would send. The cycle does not
+call it. Unit tests call it against the paper ledger.
 
 The hysteresis clock is the close time of the first closed regime bar in the
 current consecutive RISK_OFF streak, recomputed from candles on each pass.
 It is not a process-local timer. The "already evaluated this boundary" mark
 is process-local: a restart inside the slack window can run the pass again.
-A failed sell does not set that mark, so a later cycle in the same window
-can retry. Under pytest, a call with no injected deps returns immediately
-and does not touch the ledger or the network.
+Under pytest, a call with no injected deps returns immediately and does not
+touch the ledger or the network.
 """
 
 from __future__ import annotations
@@ -42,23 +47,73 @@ def _boundary(now_ts: int, interval: int, slack: int) -> int | None:
 
 
 def _parse_entry_ts(value: Any) -> int | None:
-    if value is None:
+    """Ledger ISO stamps use ``ledger_datetime_utc`` (naive = process-local)."""
+    if isinstance(value, bool) or value is None:
         return None
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
+    if isinstance(value, (int, float)):
         ts = int(value)
         if ts > 10_000_000_000:
             ts //= 1000
         return ts
-    text = str(value).strip()
-    if not text:
+    from core.time_utils import ledger_datetime_utc
+
+    stamp = value if isinstance(value, (str, datetime)) else str(value)
+    parsed = ledger_datetime_utc(stamp)
+    if parsed is None:
         return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
     return int(parsed.timestamp())
+
+
+def _tenant_id(deps: dict) -> str:
+    getter = deps.get("tenant_id")
+    if getter is not None:
+        try:
+            return str(getter() or "").strip()
+        except Exception:
+            return ""
+    try:
+        from core.tenant_context import resolve_tenant_id
+
+        return str(resolve_tenant_id() or "").strip()
+    except Exception:
+        return ""
+
+
+def _tenant_allowed(section: dict, tenant_id: str) -> bool:
+    """True when ``tenants`` lists this id. Missing or empty is off."""
+    raw = section.get("tenants")
+    if not isinstance(raw, list) or not raw:
+        return False
+    name = str(tenant_id or "").strip().lower()
+    if not name:
+        return False
+    allowed: set[str] = set()
+    for item in raw:
+        if isinstance(item, bool) or item is None:
+            continue
+        text = str(item).strip().lower()
+        if text:
+            allowed.add(text)
+    return name in allowed
+
+
+def _is_shadow(section: dict) -> bool:
+    return str(section.get("mode") or "").strip().lower() == "shadow"
+
+
+def _log_would_trim(tenant: str, trim) -> None:
+    try:
+        from logger import log
+
+        log(
+            "risk_off_exposure would_trim "
+            f"tenant={tenant} symbol={trim.symbol} timeframe={trim.timeframe} "
+            f"fraction={trim.fraction:.4f} price={trim.price:.8f} "
+            f"unreal_pct={trim.unrealized_pct:.4f}",
+            "INFO",
+        )
+    except Exception:
+        return
 
 
 def _bars_from_frame(frame: Any) -> list[tuple[int, float]]:
@@ -114,18 +169,16 @@ def maybe_apply_risk_off_exposure_limit(
     ):
         return {"applied": False, "reason": "config"}
 
+    tenant = _tenant_id(deps)
+    if not _tenant_allowed(section, tenant):
+        return {"applied": False, "reason": "tenant"}
+    if not _is_shadow(section):
+        return {"applied": False, "reason": "mode"}
+
     now = int(now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp())
     boundary = _boundary(now, interval, slack)
     if boundary is None:
         return {"applied": False, "reason": "cadence"}
-
-    tenant = "default"
-    try:
-        from core.tenant_context import resolve_tenant_id
-
-        tenant = str(resolve_tenant_id() or "default")
-    except Exception:
-        tenant = "default"
     if _LAST_BOUNDARY.get(tenant) == boundary:
         return {"applied": False, "reason": "already"}
 
@@ -180,23 +233,10 @@ def maybe_apply_risk_off_exposure_limit(
     if not trims:
         _LAST_BOUNDARY[tenant] = boundary
         return {"applied": False, "reason": "none", "trims": 0}
-
-    execute = deps.get("execute")
-    if execute is None:
-        execute = _execute_trim
-    done = 0
     for trim in trims:
-        try:
-            result = execute(trim, config_raw)
-        except Exception:
-            break
-        if not isinstance(result, dict) or not result.get("ok"):
-            break
-        done += 1
-    if done == len(trims):
-        _LAST_BOUNDARY[tenant] = boundary
-        return {"applied": True, "reason": "trimmed", "trims": done}
-    return {"applied": done > 0, "reason": "sell_failed", "trims": done}
+        _log_would_trim(tenant, trim)
+    _LAST_BOUNDARY[tenant] = boundary
+    return {"applied": False, "reason": "shadow", "trims": len(trims)}
 
 
 def _lot_view(lot: dict, prices: dict, config_raw: dict | None, now_ts: int) -> dict:
@@ -266,10 +306,18 @@ def _default_book_loaders():
 
 
 def _execute_trim(trim, config_raw: dict | None) -> dict:
+    """Sell path for tests. ``maybe_apply_risk_off_exposure_limit`` does not call this."""
+    from core.config import BotConfig, get_bot_config
     from core.models import TradeOrder
     from services.trading_service import TradingService
     from strategies.positions import get_position
 
+    if isinstance(config_raw, BotConfig):
+        bot = config_raw
+    elif isinstance(config_raw, dict):
+        bot = BotConfig(raw=config_raw)
+    else:
+        bot = get_bot_config()
     pos = get_position(trim.symbol, trim.timeframe)
     amount = float((pos or {}).get("amount") or 0)
     if amount <= 0 or trim.price <= 0 or trim.fraction <= 0:
@@ -290,7 +338,7 @@ def _execute_trim(trim, config_raw: dict | None) -> dict:
             f"unreal={trim.unrealized_pct:.2f}%"
         ),
     )
-    result = TradingService(config=config_raw).execute_order(
+    result = TradingService(config=bot).execute_order(
         order, trim.timeframe or "1h", source="auto",
     )
     executed = bool(getattr(result, "executed", False) or getattr(result, "ok", False))
