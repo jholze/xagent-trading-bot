@@ -83,6 +83,30 @@ def test_aria_bot_and_live_json_trigger_the_money_path_gate():
     assert money_path_touched(["docs/domain/spec-writing.md"], None, rules) is False
 
 
+def test_sensor_loop_and_eval_queue_trigger_the_money_path_gate():
+    """#852 N1: these two files are patterns, not directory prefixes."""
+    rules = _rules()
+    names = (
+        "services/entry_sensor_loop.py",
+        "services/eval_queue_runtime.py",
+    )
+    for name in names:
+        assert name in rules["patterns"], name
+        assert name not in rules["prefixes"], name
+        assert (ROOT / name).is_file(), name
+        assert money_path_touched([name], None, rules) is True
+        touched = _decide(files=[name])
+        assert touched.money_path is True, name
+        assert touched.ok is False
+        assert any(OWNER_LABEL in item for item in touched.failures)
+
+    assert money_path_touched(["services/entry_sensor_loop_helper.py"], None, rules) is False
+    assert money_path_touched(["services/other/entry_sensor_loop.py"], None, rules) is False
+    assert money_path_touched(["services/eval_queue_runtime.py.bak"], None, rules) is False
+    assert money_path_touched(["tests/services/eval_queue_runtime.py"], None, rules) is False
+    assert money_path_touched(["services/shared_sensor_watchlist.py"], None, rules) is False
+
+
 def test_table_and_evidence_heading():
     assert has_before_after_table(TABLE)
     assert not has_before_after_table("| before | after |\nno separator\n")

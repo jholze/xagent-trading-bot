@@ -80,7 +80,8 @@ drawdown, measured on paper first; see the evidence rules in `AGENTS.md` and `do
 - Unintended deploy: any push or merge to `staging` redeploys the paper bot; `main` is the live/release branch.
 - Secret leakage: exchange keys, Telegram/X/xAI tokens, Railway/Mongo URLs.
 - High-risk paths: `aria_bot.py`, `execution/`, `risk/`, `*.live.json`, plus `ci/money_paths.json`:
-  `strategies/`, `services/gainer_signal/`, `services/dca_sniper/`, and `config.json` keys starting with `risk`,
+  `strategies/`, `services/gainer_signal/`, `services/dca_sniper/`, `services/entry_sensor_loop.py`,
+  `services/eval_queue_runtime.py`, and `config.json` keys starting with `risk`,
   `costs`, `max_usdt_per_trade`, `max_position_percent`, `stop_loss_pct`, `max_open_positions`, `max_daily_trades`,
   `trade_cooldown_hours`. Also deploy config (`Dockerfile`, `railway*.toml`, `scripts/railway_start.sh`,
   `deploy/live_caps_overlay.json`) — proposed as high-risk, see section 10.

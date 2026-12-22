@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -47,13 +46,10 @@ def _assert_frozen() -> str:
     plan = hashlib.sha256((REPO / "auswertungen/kltb15_henry_entries/plan.md").read_bytes()).hexdigest()
     if plan != "b9df7c9ea8050daca99f2af38a36423558517536ed8fd1caf659c7c543a9c190":
         raise SystemExit(f"plan.md hash is not the frozen parent: {plan}")
-    blob = subprocess.check_output(
-        ["git", "show", f"{PIN}:auswertungen/kltb17_sensor_hold/bt_sensor_hold.py"],
-        cwd=REPO,
-    )
-    file_digest = hashlib.sha256(K17_FILE.read_bytes()).hexdigest()
-    if hashlib.sha256(blob).hexdigest() != file_digest:
-        raise SystemExit("KLTB-17 script on disk does not match the pinned commit")
+    # Same bytes as 0b16386257947e1aee5383ab9e15ecac05e376e8 (squash of #853 dropped that commit).
+    k17_digest = hashlib.sha256(K17_FILE.read_bytes()).hexdigest()
+    if k17_digest != "3b83981524cc06a9494135d9bcaa2db0f4800d5d774d089535c4dc6ae886be55":
+        raise SystemExit(f"KLTB-17 script hash is not the frozen pin: {k17_digest}")
     return digest
 
 
