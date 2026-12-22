@@ -137,6 +137,7 @@ def _eval_env(
     get_position_side_effect=None,
     open_found=None,
     metrics_side_effect=None,
+    patch_mcap: bool = True,
 ):
     pos = {"amount": 0} if position is None else position
     cap = SimpleNamespace(
@@ -218,7 +219,8 @@ def _eval_env(
                     return_value=metrics or _HEALTHY,
                 )
             )
-        stack.enter_context(mcap_patch)
+        if patch_mcap:
+            stack.enter_context(mcap_patch)
         yield
 
 

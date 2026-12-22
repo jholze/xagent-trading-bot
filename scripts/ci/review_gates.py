@@ -17,7 +17,9 @@ Money-path pull requests pass only when both of the following hold:
 
 Money-path files are listed in ``ci/money_paths.json``. ``prefixes`` are
 directory prefixes. ``patterns`` are fnmatch globs matched against the full
-path and the basename (``aria_bot.py``, ``*.live.json``). ``config.json``
+path and the basename (``aria_bot.py``, ``*.live.json``,
+``services/entry_sensor_loop.py``, ``services/eval_queue_runtime.py``).
+``config.json``
 counts only when a changed key is under one of ``key_prefixes``.
 
 Outside GitHub Actions the script skips (exit 0). Inside Actions a missing

@@ -90,8 +90,10 @@ Acceptance criteria (pinned in `tests/unit/test_backtest_benchmark.py`):
   mark-to-market at liquidation value, the same marking as the B&H legs.
 * AC3 Buy & Hold splits the capital base equally across the basket at the open
   of the first 1h bar at or after the window start; entry pays the engine's
-  fee + slippage, every mark is liquidation value net of fee + slippage.
-  Symbols without a bar within one day of the start are excluded and listed.
+  fee + slippage. The window-start point and any point before a leg's entry
+  bar opens remain at cash; every subsequent mark is liquidation value net of
+  fee + slippage. Symbols without a bar within one day of the start are
+  excluded and listed.
 * AC4 Baskets are configurable: fixed symbols (`--benchmark-symbols`, default
   BTC only) and an equal-weight basket of the symbols the run traded
   (`--no-traded-basket` turns it off). Per-symbol returns are kept.
