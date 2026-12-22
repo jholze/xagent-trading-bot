@@ -44,9 +44,10 @@ EFFECTS: dict[str, str] = {
     "entry_sensor_15m": "15m volume sensor. shared_watchlist.mode is off, shadow (log only; candle fetches capped), or on.",
     "risk.risk_off_exposure_limit.enabled": (
         "When true, mode is shadow, and the active tenant is listed in tenants, "
-        "log a would-trim line on a closed eval bar while the configured daily "
-        "regime is RISK_OFF and the long invested ratio is above the cap. "
-        "No sell is placed. Missing or empty tenants is off. "
+        "log one summary per closed eval bar (reason, invested ratio, cash, "
+        "would-trim count), including a skip or an empty plan, plus one "
+        "would-trim line per chosen lot. No sell is placed. "
+        "Missing or empty tenants is off. "
         "Kill: enabled false or tenants []. places_real_orders true always skips."
     ),
 }
@@ -187,7 +188,8 @@ def main() -> None:
         "- `architecture.*` — rebuy cooldowns, runtime knobs (`core/config.py`).\n"
         "- `risk.*` / `costs.*` — money path (Jens for live).\n"
         "- `risk.risk_off_exposure_limit` — RISK_OFF long invested-ratio shadow "
-        "(`risk/risk_off_exposure.py`). Logs a would-trim and places no sell. "
+        "(`risk/risk_off_exposure.py`). Logs one summary per boundary and a "
+        "would-trim per chosen lot. Places no sell. "
         "Runs only when enabled, mode is shadow, and the tenant is listed. "
         "Kill: enabled false or tenants []. Numbers live only in this block.\n"
         "- `volatile_altcoin.*` / `stable_altcoin.*` / `mid_cap_defaults.*` — profile overlays.\n"

@@ -140,13 +140,15 @@ Mongo: a tenant body that replaces `entry_sensor_15m` and omits this block falls
 
 On each closed eval bar, while the configured daily regime is RISK_OFF and has been RISK_OFF for `hysteresis_hours`, the pass picks the weakest unlocked long until the long invested ratio is at or under `max_exposure_pct`. Long mark is `qty * price` for lots whose side is not `short`. Open shorts are left out of that mark and are never trim candidates. Cash is the figure the book loader returns. One pass, weakest unrealized percent first. A partial whose slice is under `risk.min_sell_notional_usdt` is skipped, not upgraded to a full close. Locked lots (`auto_sell_blocked`) and lots younger than `min_hold_hours` are skipped. Missing entry time is skipped.
 
-The cycle does not place that sell. It logs one `risk_off_exposure would_trim` INFO line per chosen lot and returns. There is no apply mode. `mode` must be the exact string `shadow` (case-insensitive). Any other value, including a missing mode, is off. `_execute_trim` builds the sell for tests. `maybe_apply_risk_off_exposure_limit` does not call it, and an injected execute callable is ignored.
+The cycle does not place that sell. There is no sell function and no apply mode. `mode` must be the exact string `shadow` (case-insensitive). Any other value, including a missing mode, is off. An injected execute callable is ignored.
+
+On each evaluated boundary the cycle logs one `risk_off_exposure summary` INFO line: tenant, reason, long invested ratio, cash, and the would-trim count. The same line is written when the pass skips or finds nothing (`tenant`, `mode`, `real_orders`, `execution_mode`, `regime`, `risk_on`, `book`, `cash`, `none`). Ratio and cash are `na` when the book was not read. A chosen lot also logs one `risk_off_exposure would_trim` line. `enabled` false, a bad config, a cycle outside the slack window, and a repeat call in the same window do not log.
 
 The pass runs only when `enabled` is true, `mode` is `shadow`, and the active tenant id is in `tenants`. A missing list, an empty list, a blank tenant id, or a tenant that is not in the list is off before any candle fetch. Membership is case-insensitive. Python does not special-case a tenant name. Committed `tenants` is `[]`, so every tenant is off.
 
-The regime symbol, timeframe, bar length, and SMA length are the keys below. Python does not fill them in. A missing key, a missing candle, or unknown cash fails closed (no log). `places_real_orders` true always skips the pass, including when `refuse_real_orders` is false. Kill switch: `enabled` false, or `tenants` set to `[]`. That does not change `entry_sensor_15m`.
+The regime symbol, timeframe, bar length, and SMA length are the keys below. Python does not fill them in. A missing key fails closed with no log. A missing candle, unknown cash, or another book or regime failure logs one summary and does not sell. `places_real_orders` true always skips the pass, including when `refuse_real_orders` is false. Kill switch: `enabled` false, or `tenants` set to `[]`. That does not change `entry_sensor_15m`.
 
-`eval_slack_sec` is how long after the closed bar the cycle may still run the pass. Committed `update_interval` is 120 seconds; 600 seconds still binds the decision to that closed bar when a cycle overruns. The "already ran this bar" mark is process-local. A restart inside the slack window can run the pass again. The mark is set after a shadow pass, including a pass that plans zero trims, and after a RISK_ON close. A tenant, mode, cadence, real-order, regime, or book failure does not set it. A log failure is swallowed.
+`eval_slack_sec` is how long after the closed bar the cycle may still run the pass. Committed `update_interval` is 120 seconds; 600 seconds still binds the decision to that closed bar when a cycle overruns. The "already ran this bar" mark is process-local. A restart inside the slack window can run the pass again. The mark is set when the summary is logged, including a skip or a failure, so that boundary logs once. A cycle outside the slack window does not set it. `enabled` false and a bad config do not set it. A log failure is swallowed. A lock-check error treats that lot as locked, so it is not selected.
 
 Ledger entry stamps go through `core.time_utils.ledger_datetime_utc`. A naive stamp is process-local wall clock (Europe/Berlin on the operator Mac, UTC on a Railway host). Aware `Z` stamps stay UTC.
 
@@ -157,7 +159,7 @@ Issue #818 is the cash-floor investigation. This block is the pre-registered par
 | key | committed | meaning |
 | --- | --- | --- |
 | `risk.risk_off_exposure_limit.enabled` | `false` | Master switch. `false` logs nothing and sells nothing. |
-| `risk.risk_off_exposure_limit.mode` | `shadow` | Only `shadow` logs a would-trim. Any other value is off. The cycle never sells. |
+| `risk.risk_off_exposure_limit.mode` | `shadow` | Only `shadow` logs the summary and any would-trim lines. Any other value logs one skip summary and sells nothing. |
 | `risk.risk_off_exposure_limit.tenants` | `[]` | Tenant ids that may log. Missing or empty is off for every tenant. |
 | `risk.risk_off_exposure_limit.max_exposure_pct` | `0.35` | Gross invested-ratio cap. Must be strictly between 0 and 1. |
 | `risk.risk_off_exposure_limit.trim_fraction` | `1.0` | Fraction of the chosen lot sold each step. `1.0` is a full close. A value under 1 skips the lot when `notional * fraction` is below the min sell. |

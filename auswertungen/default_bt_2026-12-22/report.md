@@ -110,7 +110,7 @@ B0 equals A0 (same buys, same exits, no exposure cap).
 - Part (b) B3: PASS ({"full_0.70": true, "oos_0.70": true, "folds_worse": 1, "stress_1.10": true})
 - Part (b) B4: PASS ({"full_0.70": true, "oos_0.70": true, "folds_worse": 0, "stress_1.10": true})
 - Best passing A: A2. Best passing B: B4.
-- Part (a) is a numeric pass and is not implemented. Part (b) B4 is the implementation. Combined A2+B4 below is a report check only.
+- Part (a) is a numeric pass on the published naive-as-UTC table and is not implemented. That part (a) ranking is superseded by the clock-correct addendum below. Part (b) B4 is the implementation, shadow-only and default-off. Combined A2+B4 below is a report check only.
 
 ### Combined A2 + B4
 
@@ -121,15 +121,38 @@ B0 equals A0 (same buys, same exits, no exposure cap).
 
 ## What is implemented
 
-Part (a) is a numeric pass and is not implemented. A2 is the best numeric part (a) on the pre-registered closed bar. That bar does not match the live spike rationale, so `vol_spike_mult` 4.0, `fakeout_min_body_atr_ratio` 0.45, and `require_ema_breakout` true are not written into config. `entry_sensor_15m` stays at 3.0 / false / 0.3.
+Part (a) is not implemented. The table above is the published naive-as-UTC run. On that run A2 was the best part (a), the median absolute spike difference was 2.80, and 0 of 59 fills were within 0.15. Those part (a) figures are superseded. See the addendum. `entry_sensor_15m` stays at 3.0 / false / 0.3.
 
-Part (b) B4 is in `risk.risk_off_exposure_limit` as a default-off shadow. Committed values: `enabled` false, `mode` `shadow`, `tenants` `[]`, cap 0.35, full trim, 24h hold, 24h hysteresis. The cycle logs `risk_off_exposure would_trim` only when `enabled` is true, `mode` is `shadow`, and the active tenant id is in `tenants`. A missing or empty list is off for every tenant. The cycle places no sell. There is no config mode that turns the sell on. `places_real_orders` true skips the pass. Kill switch: `enabled` false, or `tenants` `[]`. The regime symbol, timeframe, bar length, SMA length, and the other numbers are config keys. Issue #818 remains the cash-floor investigation. This block is the pre-registered part (b) that the brief labels #818.
+Part (b) B4 is in `risk.risk_off_exposure_limit` as a default-off shadow. Committed values: `enabled` false, `mode` `shadow`, `tenants` `[]`, cap 0.35, full trim, 24h hold, 24h hysteresis. On an eval boundary the cycle logs one `risk_off_exposure summary` line (reason, long invested ratio, cash, would-trim count), including a skip or an empty plan, and one `risk_off_exposure would_trim` line per chosen lot. That happens only when `enabled` is true, `mode` is `shadow`, and the active tenant id is in `tenants`. A missing or empty list is off for every tenant. The cycle places no sell. There is no sell function and no config mode that turns a sell on. `places_real_orders` true skips the pass. Kill switch: `enabled` false, or `tenants` `[]`. The regime symbol, timeframe, bar length, SMA length, and the other numbers are config keys. Issue #818 remains the cash-floor investigation. This block is the pre-registered part (b) that the brief labels #818.
 
 The replay is a fixed-buy tape. Entries are the 96 filled default buys from 2026-11-04 through 2026-12-22. Variants do not re-decide entries. At 0.70%, `skipped_cash_0.70` is 0 and `entries_0.70` is 96 for A0 and for B1–B4, so the trim did not change which historical buys happened. A trim only changes exits of that tape.
 
-At 0.70% the stored trim counts are B1 6, B2 9, B3 13, B4 11 (`trims_0.70` and `exits_0.70.risk_off_trim`). Individual trim timestamps are not in `out/results.json`. The 1.10% trim counts are not stored. Do not invent dates. B4's pass uses the net-return and max-drawdown columns above.
+At 0.70% the stored trim counts are B1 6, B2 9, B3 13, B4 11 (`trims_0.70` and `exits_0.70.risk_off_trim`). Reproduced by printing `t_close` where `simulate()` counts a trim: all 11 B4 trims at 0.70%, and all 11 at 1.10%, fall at 2026-11-07 00:00 UTC. All of them are in-sample. Out-of-sample trims: 0. That instant is inside F1 and before F2. The published OOS and later-fold gains are carry-over from that one event. This evidence does not support enabling a sell mode.
 
-`parse_utc` now uses `core.time_utils.ledger_datetime_utc`. Naive ledger stamps are process-local (Europe/Berlin on this Mac, about UTC+1 for this window; UTC on a Railway host). The published `out/results.json` was computed by reading those naive stamps as UTC and is not recomputed after the clock change. A re-run would shift each fill by the process offset, about one hour earlier on this Mac, and can change bar alignment.
+## Addendum (clock-correct rerun, 2026-12-22)
+
+`parse_utc` uses `ledger_datetime_utc`. This rerun used that clock on a Europe/Berlin process. It did not rewrite `out/results.json`. Part (a) full window at 0.70% only.
+
+| item | reproduced |
+| --- | --- |
+| Spike fills compared | 59 |
+| Median absolute spike difference | 0.5115 |
+| Fills within 0.15 of the live spike | 21 of 59 |
+| A0 full net / max DD / trades | -21.94 / 23.77 / 96 |
+| A1 full net / max DD / trades | -16.92 / 18.19 / 27 |
+| A2 full net / max DD / trades | -16.95 / 17.80 / 20 |
+| A3 full net / max DD / trades | -16.93 / 18.09 / 24 |
+| A4 full net / max DD / trades | -18.11 / 19.04 / 27 |
+| A5 full net / max DD / trades | -16.95 / 17.80 / 20 |
+| Best part (a) | A1 |
+| Sensor buys blocked | A1 69, A2 76, A3 72, A4 69, A5 76, of 76 |
+| B4 0.70% full net / max DD | -13.14 / 14.33 |
+| B4 0.70% OOS net / max DD | -3.92 / 6.00 |
+| B4 trim timestamps, 0.70% and 1.10% | 11 trims, all 2026-11-07 00:00 UTC, 0 out of sample |
+
+Part (a) stays unshipped. The 1.10% and OOS columns in the table above are the published naive-as-UTC run, not this addendum, except the B4 0.70% full and OOS pair, which matched at two decimals.
+
+`parse_utc` uses `core.time_utils.ledger_datetime_utc`. Naive ledger stamps are process-local (Europe/Berlin on this Mac, UTC+1 in this window; UTC on a Railway host). The published `out/results.json` still reads those stamps as UTC. The addendum above is the clock-correct spot check and does not replace that file.
 
 The replay hysteresis clock starts at the first in-window 4h close while RISK_OFF is true. A regime that was already off before 2026-11-04 waits about 24h from the window start. Production dates the streak from the close time of the first closed daily bar in the current consecutive RISK_OFF run. A streak that is already 24h old can log a would-trim on the first closed 4h bar. The two clocks can differ by up to one 4h bar plus any pre-window streak.
 

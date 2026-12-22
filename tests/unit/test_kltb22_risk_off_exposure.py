@@ -256,6 +256,8 @@ class TestPlanner(unittest.TestCase):
             lots, 1_000.0, _section(), risk_off=True, now_ts=self.now, risk_off_since=self.since,
         )
         self.assertEqual([row.symbol for row in trims], ["AAA/USDT"])
+
+    def test_exposure_limit_section_copies_the_sell_floor(self):
         self.assertIsNone(exposure_limit_section({"risk": {"risk_off_exposure_limit": {"enabled": True}}}))
         copied = exposure_limit_section({
             "risk": {
@@ -405,6 +407,97 @@ class TestRuntime(unittest.TestCase):
         self.assertTrue(any("BBB/USDT" in line for line in lines))
         self.assertFalse(any("would_trim" in line and "AAA/USDT" in line for line in lines))
 
+    def test_lock_check_error_does_not_select_the_lot(self):
+        from unittest.mock import patch
+
+        def boom(lot, *_args, **_kwargs):
+            if str(lot.get("symbol") or "") == "AAA/USDT":
+                raise RuntimeError("lock check failed")
+            return False, ""
+
+        lines = []
+        with patch("strategies.position_lock.auto_sell_blocked", side_effect=boom), \
+             patch("logger.log", side_effect=lambda message, level="INFO": lines.append(str(message))):
+            out = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=self._deps(self._lots()),
+            )
+        self.assertEqual(out["reason"], "shadow")
+        self.assertFalse(any("would_trim" in line and "AAA/USDT" in line for line in lines))
+        self.assertTrue(any("would_trim" in line and "BBB/USDT" in line for line in lines))
+
+    def test_summary_line_once_per_boundary_including_empty_and_risk_on(self):
+        from unittest.mock import patch
+
+        lines = []
+
+        def _capture(message, level="INFO"):
+            lines.append(str(message))
+
+        small = [{
+            "symbol": "AAA/USDT",
+            "timeframe": "15m",
+            "amount": 1.0,
+            "average_entry": 100.0,
+            "first_buy_at": self.entry,
+            "side": "long",
+        }]
+        with patch("logger.log", side_effect=_capture):
+            empty = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=self._deps(small, cash=100_000.0),
+            )
+            again = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=self._deps(small, cash=100_000.0),
+            )
+        self.assertEqual(empty["reason"], "none")
+        self.assertEqual(empty["trims"], 0)
+        self.assertEqual(again["reason"], "already")
+        summaries = [line for line in lines if "risk_off_exposure summary" in line]
+        self.assertEqual(len(summaries), 1)
+        self.assertIn("reason=none", summaries[0])
+        self.assertIn("would_trim=0", summaries[0])
+        self.assertIn("cash=100000.00", summaries[0])
+        self.assertIn("invested_ratio=", summaries[0])
+        self.assertNotIn("invested_ratio=na", summaries[0])
+
+        reset_exposure_runtime_state()
+        lines.clear()
+        on_bars = [(START + i * DAY, 100.0) for i in range(20)]
+
+        def fetch(_sym, _tf, _limit):
+            return {"ts": [ts for ts, _c in on_bars], "close": [c for _ts, c in on_bars]}
+
+        deps = self._deps(self._lots())
+        deps["fetch_daily"] = fetch
+        with patch("logger.log", side_effect=_capture):
+            risk_on = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=deps,
+            )
+            repeat = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=deps,
+            )
+        self.assertEqual(risk_on["reason"], "risk_on")
+        self.assertEqual(repeat["reason"], "already")
+        on_lines = [line for line in lines if "reason=risk_on" in line and "summary" in line]
+        self.assertEqual(on_lines, [
+            (
+                "risk_off_exposure summary tenant=tenant_a reason=risk_on "
+                "invested_ratio=na cash=na would_trim=0"
+            ),
+        ])
+
+        reset_exposure_runtime_state()
+        lines.clear()
+        with patch("logger.log", side_effect=_capture):
+            late = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now + 601, deps=self._deps(self._lots()),
+            )
+            off = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(enabled=False), now_ts=self.now, deps=self._deps(self._lots()),
+            )
+        self.assertEqual(late["reason"], "cadence")
+        self.assertEqual(off["reason"], "disabled")
+        self.assertEqual(lines, [])
+
     def test_unlisted_tenant_is_never_trimmed(self):
         from core.tenant_context import tenant_context
 
@@ -420,6 +513,7 @@ class TestRuntime(unittest.TestCase):
 
     def test_missing_or_empty_tenants_are_off(self):
         for raw_tenants in ([], None):
+            reset_exposure_runtime_state()
             cfg = _runtime_cfg()
             if raw_tenants is None:
                 del cfg["risk"]["risk_off_exposure_limit"]["tenants"]
@@ -563,7 +657,7 @@ class TestRuntime(unittest.TestCase):
 
 
 class TestPaperLedger(unittest.TestCase):
-    """Real isolated paper ledger and TradingService. No injected sell."""
+    """Real isolated paper ledger. The shadow pass reads it and places no sell."""
 
     def setUp(self):
         import os
@@ -628,40 +722,8 @@ class TestPaperLedger(unittest.TestCase):
             if row.get("symbol") == symbol and str(row.get("status") or "") == "filled"
         ]
 
-    def _quiet_sell(self):
-        from contextlib import contextmanager
-        from unittest.mock import patch
-
-        import data_manager
-        from execution.gate_adapter import GateExecutionAdapter
-
-        @contextmanager
-        def _cm():
-            raw = data_manager.get_config()
-            shorts = raw.setdefault("shorts", {})
-            prev = shorts.get("auto_after_sell", None)
-            shorts["auto_after_sell"] = False
-            prev_failed = GateExecutionAdapter._shadow_markets_failed
-            GateExecutionAdapter._shadow_markets_failed = True
-            with patch(
-                "notifications.telegram_commands.position_display.send_positions_snapshot",
-                lambda *_a, **_k: None,
-            ), patch("core.operator_notify.notify_operator", lambda *_a, **_k: None):
-                try:
-                    yield
-                finally:
-                    GateExecutionAdapter._shadow_markets_failed = prev_failed
-                    if prev is None:
-                        shorts.pop("auto_after_sell", None)
-                    else:
-                        shorts["auto_after_sell"] = prev
-
-        return _cm()
-
-    def test_loaders_read_the_buy_and_trim_sells_full(self):
-        from risk.risk_off_exposure import ExposureTrim
-        from risk.risk_off_exposure_runtime import _default_book_loaders, _execute_trim
-        from strategies.positions import get_position
+    def test_loaders_read_the_filled_buy(self):
+        from risk.risk_off_exposure_runtime import _default_book_loaders
 
         symbol = "AAA/USDT"
         _lots, load_cash, load_prices = _default_book_loaders()
@@ -673,47 +735,9 @@ class TestPaperLedger(unittest.TestCase):
         self.assertEqual(len(lots), 1)
         self.assertEqual(lots[0]["side"], "long")
         self.assertAlmostEqual(lots[0]["amount"], 10.0)
-        cash_before = float(load_cash())
-        self.assertAlmostEqual(baseline - cash_before, 100.0)
-        trim = ExposureTrim(symbol, "15m", 1.0, 12.0, -5.0)
-        with self._quiet_sell():
-            result = _execute_trim(trim, None)
-        self.assertTrue(result["ok"], result)
-        sells = [row for row in self._filled(symbol) if str(row.get("side") or "").lower() == "sell"]
-        self.assertEqual(len(sells), 1)
-        sell = sells[0]
-        self.assertEqual(sell.get("signal"), "SELL_FULL")
-        self.assertEqual(sell.get("source"), "auto")
-        self.assertEqual(sell.get("exit_source"), "risk_off_exposure")
-        sold_qty = float((sell.get("execution") or {}).get("amount") or 0)
-        self.assertAlmostEqual(sold_qty, 10.0, places=4)
-        self.assertGreater(float(load_cash()), cash_before)
-        self.assertLessEqual(float(get_position(symbol, "15m").get("amount") or 0), 1e-8)
-
-    def test_locked_lot_refuses_the_trim_sell(self):
-        from risk.risk_off_exposure import ExposureTrim
-        from risk.risk_off_exposure_runtime import _default_book_loaders, _execute_trim
-        from strategies.position_lock import build_lock
-        from strategies.positions import set_position_lock
-
-        symbol = "BBB/USDT"
-        _load_lots, load_cash, _load_prices = _default_book_loaders()
-        baseline = float(load_cash())
-        self._seed_buy(symbol, amount=10.0, usdt=100.0, stamp="2023-01-01T00:00:00")
-        set_position_lock(symbol, "15m", build_lock(reason="hold", locked_by="test"))
-        _load_lots, load_cash, _load_prices = _default_book_loaders()
-        cash_before = float(load_cash())
-        self.assertAlmostEqual(baseline - cash_before, 100.0)
-        trim = ExposureTrim(symbol, "15m", 1.0, 12.0, -5.0)
-        with self._quiet_sell():
-            result = _execute_trim(trim, None)
-        self.assertFalse(result["ok"])
-        self.assertIn("position_locked", result["message"])
-        self.assertAlmostEqual(float(load_cash()), cash_before)
+        self.assertAlmostEqual(baseline - float(load_cash()), 100.0)
         sells = [row for row in self._filled(symbol) if str(row.get("side") or "").lower() == "sell"]
         self.assertEqual(sells, [])
-        buys = [row for row in self._filled(symbol) if str(row.get("side") or "").lower() == "buy"]
-        self.assertEqual(len(buys), 1)
 
     def test_shadow_pass_reads_the_ledger_and_places_no_sell(self):
         from unittest.mock import patch
@@ -733,7 +757,11 @@ class TestPaperLedger(unittest.TestCase):
             "fetch_daily": fetch,
             "tenant_id": lambda: "tenant_a",
         }
-        with patch("price_fetcher.get_prices_batch", return_value={symbol: 10.0}), patch(
+        with patch(
+            "risk.risk_off_exposure_runtime._execute_trim",
+            create=True,
+            side_effect=AssertionError("sell"),
+        ), patch("price_fetcher.get_prices_batch", return_value={symbol: 10.0}), patch(
             "logger.log", side_effect=lambda message, level="INFO": lines.append(str(message)),
         ):
             out = maybe_apply_risk_off_exposure_limit(
@@ -743,34 +771,49 @@ class TestPaperLedger(unittest.TestCase):
         self.assertFalse(out["applied"])
         self.assertGreaterEqual(out["trims"], 1)
         self.assertTrue(any("would_trim" in line and symbol in line for line in lines))
+        self.assertTrue(any("risk_off_exposure summary" in line and "reason=shadow" in line for line in lines))
         sells = [row for row in self._filled(symbol) if str(row.get("side") or "").lower() == "sell"]
         self.assertEqual(sells, [])
         self.assertEqual(len(self._filled(symbol)), before)
 
     def test_entry_and_replay_clocks_use_ledger_datetime_utc(self):
         import importlib.util
+        import os
         import sys
+        import time
 
         from core.time_utils import ledger_datetime_utc
         from risk.risk_off_exposure_runtime import _parse_entry_ts
 
         naive = "2026-12-22T12:26:16.696334"
         aware = "2026-12-22T12:26:16.696334Z"
-        parsed = ledger_datetime_utc(naive)
-        self.assertIsNotNone(parsed)
-        self.assertEqual(_parse_entry_ts(naive), int(parsed.timestamp()))
-        self.assertEqual(_parse_entry_ts(aware), int(ledger_datetime_utc(aware).timestamp()))
-        path = ROOT / "auswertungen" / "default_bt_2026-12-22" / "run_walkforward.py"
-        spec = importlib.util.spec_from_file_location("kltb22_walkforward_clock", path)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        self.assertEqual(module.parse_utc(naive), int(parsed.timestamp()))
-        self.assertEqual(module.parse_utc(aware), int(ledger_datetime_utc(aware).timestamp()))
-        offset = parsed.utcoffset()
-        if offset is not None and offset.total_seconds() != 0:
-            self.assertNotEqual(module.parse_utc(naive), module.parse_utc(aware))
+        previous = os.environ.get("TZ")
+        os.environ["TZ"] = "Europe/Berlin"
+        time.tzset()
+        try:
+            parsed = ledger_datetime_utc(naive)
+            parsed_aware = ledger_datetime_utc(aware)
+            self.assertIsNotNone(parsed)
+            self.assertIsNotNone(parsed_aware)
+            self.assertEqual(_parse_entry_ts(naive), int(parsed.timestamp()))
+            self.assertEqual(_parse_entry_ts(aware), int(parsed_aware.timestamp()))
+            self.assertEqual(int(parsed_aware.timestamp()) - int(parsed.timestamp()), 3600)
+            path = ROOT / "auswertungen" / "default_bt_2026-12-22" / "run_walkforward.py"
+            spec = importlib.util.spec_from_file_location("kltb22_walkforward_clock", path)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
+            spec.loader.exec_module(module)
+            self.assertEqual(module.parse_utc(naive), int(parsed.timestamp()))
+            self.assertEqual(module.parse_utc(aware), int(parsed_aware.timestamp()))
+            self.assertEqual(module.parse_utc(aware) - module.parse_utc(naive), 3600)
+        finally:
+            if previous is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = previous
+            time.tzset()
 
 
 if __name__ == "__main__":
     unittest.main()
+

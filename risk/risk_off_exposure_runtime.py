@@ -1,21 +1,23 @@
 """Apply ``risk.risk_off_exposure_limit`` once per closed eval bar.
 
-Shadow only: a would-trim decision is logged and no sell is placed. The pass
-runs only when ``enabled`` is true, ``mode`` is ``shadow``, and the active
-tenant id is in ``tenants``. A missing or empty list is off for every tenant.
-``places_real_orders`` true skips the pass, including when
-``refuse_real_orders`` is false. Missing candles, cash, prices, or config
-fail closed. The planner is ``risk.risk_off_exposure``.
+Shadow only: the pass logs and never sells. It runs only when ``enabled`` is
+true, ``mode`` is ``shadow``, and the active tenant id is in ``tenants``. A
+missing or empty list is off for every tenant. ``places_real_orders`` true
+skips the pass, including when ``refuse_real_orders`` is false. Missing
+candles, cash, prices, or config fail closed. The planner is
+``risk.risk_off_exposure``.
 
-``_execute_trim`` builds the sell the planner would send. The cycle does not
-call it. Unit tests call it against the paper ledger.
+Each evaluated boundary logs one ``risk_off_exposure summary`` line (reason,
+long invested ratio, cash, would-trim count), including a skip or an empty
+plan. A chosen lot also logs ``risk_off_exposure would_trim``. There is no
+sell function.
 
 The hysteresis clock is the close time of the first closed regime bar in the
 current consecutive RISK_OFF streak, recomputed from candles on each pass.
 It is not a process-local timer. The "already evaluated this boundary" mark
 is process-local: a restart inside the slack window can run the pass again.
-Under pytest, a call with no injected deps returns immediately and does not
-touch the ledger or the network.
+The mark is set when the summary is logged. Under pytest, a call with no
+injected deps returns immediately and does not touch the ledger or the network.
 """
 
 from __future__ import annotations
@@ -116,6 +118,69 @@ def _log_would_trim(tenant: str, trim) -> None:
         return
 
 
+def _long_ratio(lots: list[dict], cash: float) -> float | None:
+    """Long mark / (cash + long mark). Open shorts stay out of the mark."""
+    gross = 0.0
+    for lot in lots:
+        if str(lot.get("side") or "long").lower() == "short":
+            continue
+        try:
+            qty = float(lot.get("qty") or 0)
+            price = float(lot.get("price") or 0)
+        except (TypeError, ValueError):
+            continue
+        if qty > 0 and price > 0:
+            gross += qty * price
+    nav = float(cash) + gross
+    if nav <= 0:
+        return None
+    return gross / nav
+
+
+def _log_summary(
+    tenant: str,
+    reason: str,
+    *,
+    ratio: float | None,
+    cash: float | None,
+    trims: int,
+) -> None:
+    ratio_txt = "na" if ratio is None else f"{float(ratio):.4f}"
+    cash_txt = "na" if cash is None else f"{float(cash):.2f}"
+    name = tenant or "-"
+    try:
+        from logger import log
+
+        log(
+            "risk_off_exposure summary "
+            f"tenant={name} reason={reason} invested_ratio={ratio_txt} "
+            f"cash={cash_txt} would_trim={int(trims)}",
+            "INFO",
+        )
+    except Exception:
+        return
+
+
+def _finish_boundary(
+    tenant: str,
+    boundary: int,
+    reason: str,
+    *,
+    ratio: float | None = None,
+    cash: float | None = None,
+    trims: int = 0,
+    risk_off: bool | None = None,
+    include_risk_off: bool = False,
+) -> dict:
+    """One summary line, then remember this boundary. Never sells."""
+    _log_summary(tenant, reason, ratio=ratio, cash=cash, trims=trims)
+    _LAST_BOUNDARY[tenant] = boundary
+    out: dict[str, Any] = {"applied": False, "reason": reason, "trims": trims}
+    if include_risk_off:
+        out["risk_off"] = risk_off
+    return out
+
+
 def _bars_from_frame(frame: Any) -> list[tuple[int, float]]:
     if frame is None:
         return []
@@ -170,17 +235,17 @@ def maybe_apply_risk_off_exposure_limit(
         return {"applied": False, "reason": "config"}
 
     tenant = _tenant_id(deps)
-    if not _tenant_allowed(section, tenant):
-        return {"applied": False, "reason": "tenant"}
-    if not _is_shadow(section):
-        return {"applied": False, "reason": "mode"}
-
     now = int(now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp())
     boundary = _boundary(now, interval, slack)
     if boundary is None:
         return {"applied": False, "reason": "cadence"}
     if _LAST_BOUNDARY.get(tenant) == boundary:
         return {"applied": False, "reason": "already"}
+    # One summary per tenant and boundary, including a skip or an empty plan.
+    if not _tenant_allowed(section, tenant):
+        return _finish_boundary(tenant, boundary, "tenant")
+    if not _is_shadow(section):
+        return _finish_boundary(tenant, boundary, "mode")
 
     places_real = deps.get("places_real_orders")
     if places_real is None:
@@ -188,11 +253,11 @@ def maybe_apply_risk_off_exposure_limit(
     try:
         real = bool(places_real(config_raw))
     except Exception:
-        return {"applied": False, "reason": "execution_mode"}
+        return _finish_boundary(tenant, boundary, "execution_mode")
     # ``refuse_real_orders`` documents the policy. A true ``places_real_orders``
     # always skips, even if that flag is turned off.
     if real:
-        return {"applied": False, "reason": "real_orders"}
+        return _finish_boundary(tenant, boundary, "real_orders")
 
     fetch = deps.get("fetch_daily")
     if fetch is None:
@@ -206,10 +271,11 @@ def maybe_apply_risk_off_exposure_limit(
         bars = _bars_from_frame(frame)
         risk_off, since = regime_from_daily(bars, sma_days, now, bar_sec)
     except Exception:
-        return {"applied": False, "reason": "regime"}
+        return _finish_boundary(tenant, boundary, "regime")
     if risk_off is not True:
-        _LAST_BOUNDARY[tenant] = boundary
-        return {"applied": False, "reason": "risk_on", "risk_off": risk_off}
+        return _finish_boundary(
+            tenant, boundary, "risk_on", risk_off=risk_off, include_risk_off=True,
+        )
 
     load_lots = deps.get("load_lots")
     load_cash = deps.get("load_cash")
@@ -222,21 +288,21 @@ def maybe_apply_risk_off_exposure_limit(
         symbols = [str(lot.get("symbol") or "") for lot in raw_lots if lot.get("symbol")]
         prices = dict(load_prices(symbols) or {})
     except Exception:
-        return {"applied": False, "reason": "book"}
+        return _finish_boundary(tenant, boundary, "book")
     if cash < 0:
-        return {"applied": False, "reason": "cash"}
+        return _finish_boundary(tenant, boundary, "cash", cash=cash)
 
     lots = [_lot_view(lot, prices, config_raw, now) for lot in raw_lots]
+    ratio = _long_ratio(lots, cash)
     trims = plan_risk_off_trims(
         lots, cash, section, risk_off=True, now_ts=now, risk_off_since=since,
     )
-    if not trims:
-        _LAST_BOUNDARY[tenant] = boundary
-        return {"applied": False, "reason": "none", "trims": 0}
     for trim in trims:
         _log_would_trim(tenant, trim)
-    _LAST_BOUNDARY[tenant] = boundary
-    return {"applied": False, "reason": "shadow", "trims": len(trims)}
+    reason = "shadow" if trims else "none"
+    return _finish_boundary(
+        tenant, boundary, reason, ratio=ratio, cash=cash, trims=len(trims),
+    )
 
 
 def _lot_view(lot: dict, prices: dict, config_raw: dict | None, now_ts: int) -> dict:
@@ -303,43 +369,3 @@ def _default_book_loaders():
         return get_prices_batch(symbols)
 
     return load_lots, load_cash, load_prices
-
-
-def _execute_trim(trim, config_raw: dict | None) -> dict:
-    """Sell path for tests. ``maybe_apply_risk_off_exposure_limit`` does not call this."""
-    from core.config import BotConfig, get_bot_config
-    from core.models import TradeOrder
-    from services.trading_service import TradingService
-    from strategies.positions import get_position
-
-    if isinstance(config_raw, BotConfig):
-        bot = config_raw
-    elif isinstance(config_raw, dict):
-        bot = BotConfig(raw=config_raw)
-    else:
-        bot = get_bot_config()
-    pos = get_position(trim.symbol, trim.timeframe)
-    amount = float((pos or {}).get("amount") or 0)
-    if amount <= 0 or trim.price <= 0 or trim.fraction <= 0:
-        return {"ok": False, "message": "no amount"}
-    sell_amt = amount * float(trim.fraction)
-    signal = "SELL_FULL" if trim.fraction >= 0.999 else "SELL_PARTIAL"
-    order = TradeOrder(
-        type="SELL",
-        symbol=trim.symbol,
-        price=float(trim.price),
-        amount=sell_amt,
-        usdt_amount=sell_amt * float(trim.price),
-        signal=signal,
-        source="auto",
-        exit_source="risk_off_exposure",
-        exit_rationale=(
-            f"RISK_OFF exposure trim {trim.fraction:.2f} "
-            f"unreal={trim.unrealized_pct:.2f}%"
-        ),
-    )
-    result = TradingService(config=bot).execute_order(
-        order, trim.timeframe or "1h", source="auto",
-    )
-    executed = bool(getattr(result, "executed", False) or getattr(result, "ok", False))
-    return {"ok": executed, "message": str(getattr(result, "message", "") or result)}
