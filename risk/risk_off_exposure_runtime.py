@@ -8,16 +8,23 @@ candles, cash, prices, or config fail closed. The planner is
 ``risk.risk_off_exposure``.
 
 Each evaluated boundary logs one ``risk_off_exposure summary`` line (reason,
-long invested ratio, cash, would-trim count), including a skip or an empty
-plan. A chosen lot also logs ``risk_off_exposure would_trim``. There is no
-sell function.
+long invested ratio, cash, would-trim count, unpriced count), including a
+skip or an empty plan. A chosen lot also logs ``risk_off_exposure would_trim``.
+There is no sell function. ``unpriced`` counts longs whose price is missing
+or not positive. When that count is above zero the logged ratio is ``na``.
+Open shorts are not counted.
 
 The hysteresis clock is the close time of the first closed regime bar in the
 current consecutive RISK_OFF streak, recomputed from candles on each pass.
 It is not a process-local timer. The "already evaluated this boundary" mark
 is process-local: a restart inside the slack window can run the pass again.
-The mark is set when the summary is logged. Under pytest, a call with no
-injected deps returns immediately and does not touch the ledger or the network.
+The mark is set when the summary is logged, including a skip, except a regime
+data failure. A candle fetch that raises logs ``reason=regime``. Missing or
+empty candles (``risk_off`` is None) log ``reason=regime_unknown``. Neither
+sets the mark, so a later cycle inside the slack window runs again and can
+log again. ``enabled`` false, a bad config, and a cadence miss log nothing
+and do not set the mark. Under pytest, a call with no injected deps returns
+immediately and does not touch the ledger or the network.
 """
 
 from __future__ import annotations
@@ -118,23 +125,39 @@ def _log_would_trim(tenant: str, trim) -> None:
         return
 
 
-def _long_ratio(lots: list[dict], cash: float) -> float | None:
-    """Long mark / (cash + long mark). Open shorts stay out of the mark."""
+def _long_exposure(lots: list[dict], cash: float) -> tuple[float | None, int]:
+    """Long ratio and the count of unpriced longs.
+
+    Open shorts stay out of the mark and are not unpriced. A long with
+    qty > 0 and a missing or non-positive price counts as unpriced. When
+    that count is above zero the ratio is None: a priced-only ratio would
+    understate the book.
+    """
     gross = 0.0
+    unpriced = 0
     for lot in lots:
         if str(lot.get("side") or "long").lower() == "short":
             continue
         try:
             qty = float(lot.get("qty") or 0)
-            price = float(lot.get("price") or 0)
         except (TypeError, ValueError):
             continue
-        if qty > 0 and price > 0:
-            gross += qty * price
+        if qty <= 0:
+            continue
+        try:
+            price = float(lot.get("price") or 0)
+        except (TypeError, ValueError):
+            price = 0.0
+        if price <= 0:
+            unpriced += 1
+            continue
+        gross += qty * price
+    if unpriced:
+        return None, unpriced
     nav = float(cash) + gross
     if nav <= 0:
-        return None
-    return gross / nav
+        return None, 0
+    return gross / nav, 0
 
 
 def _log_summary(
@@ -144,9 +167,11 @@ def _log_summary(
     ratio: float | None,
     cash: float | None,
     trims: int,
+    unpriced: int | None,
 ) -> None:
     ratio_txt = "na" if ratio is None else f"{float(ratio):.4f}"
     cash_txt = "na" if cash is None else f"{float(cash):.2f}"
+    unpriced_txt = "na" if unpriced is None else str(int(unpriced))
     name = tenant or "-"
     try:
         from logger import log
@@ -154,7 +179,7 @@ def _log_summary(
         log(
             "risk_off_exposure summary "
             f"tenant={name} reason={reason} invested_ratio={ratio_txt} "
-            f"cash={cash_txt} would_trim={int(trims)}",
+            f"cash={cash_txt} would_trim={int(trims)} unpriced={unpriced_txt}",
             "INFO",
         )
     except Exception:
@@ -169,12 +194,17 @@ def _finish_boundary(
     ratio: float | None = None,
     cash: float | None = None,
     trims: int = 0,
+    unpriced: int | None = None,
     risk_off: bool | None = None,
     include_risk_off: bool = False,
+    remember: bool = True,
 ) -> dict:
-    """One summary line, then remember this boundary. Never sells."""
-    _log_summary(tenant, reason, ratio=ratio, cash=cash, trims=trims)
-    _LAST_BOUNDARY[tenant] = boundary
+    """One summary line. Remember the boundary unless this is a data retry. Never sells."""
+    _log_summary(
+        tenant, reason, ratio=ratio, cash=cash, trims=trims, unpriced=unpriced,
+    )
+    if remember:
+        _LAST_BOUNDARY[tenant] = boundary
     out: dict[str, Any] = {"applied": False, "reason": reason, "trims": trims}
     if include_risk_off:
         out["risk_off"] = risk_off
@@ -208,7 +238,7 @@ def maybe_apply_risk_off_exposure_limit(
     now_ts: int | None = None,
     deps: dict[str, Callable] | None = None,
 ) -> dict:
-    """Trim once on an eval boundary. Returns a small status dict. Never raises."""
+    """Log one shadow summary on an eval boundary. Never raises and never sells."""
     if deps is None and os.environ.get("PYTEST_CURRENT_TEST"):
         return {"applied": False, "reason": "pytest"}
     deps = deps or {}
@@ -271,7 +301,13 @@ def maybe_apply_risk_off_exposure_limit(
         bars = _bars_from_frame(frame)
         risk_off, since = regime_from_daily(bars, sma_days, now, bar_sec)
     except Exception:
-        return _finish_boundary(tenant, boundary, "regime")
+        # Do not mark the boundary. A later cycle inside the slack window retries.
+        return _finish_boundary(tenant, boundary, "regime", remember=False)
+    if risk_off is None:
+        return _finish_boundary(
+            tenant, boundary, "regime_unknown",
+            risk_off=None, include_risk_off=True, remember=False,
+        )
     if risk_off is not True:
         return _finish_boundary(
             tenant, boundary, "risk_on", risk_off=risk_off, include_risk_off=True,
@@ -290,19 +326,44 @@ def maybe_apply_risk_off_exposure_limit(
     except Exception:
         return _finish_boundary(tenant, boundary, "book")
     if cash < 0:
-        return _finish_boundary(tenant, boundary, "cash", cash=cash)
-
+        ratio, unpriced = _long_exposure(
+            [_priced_lot(lot, prices) for lot in raw_lots], cash,
+        )
+        return _finish_boundary(
+            tenant, boundary, "cash", cash=cash, ratio=ratio, unpriced=unpriced,
+        )
     lots = [_lot_view(lot, prices, config_raw, now) for lot in raw_lots]
-    ratio = _long_ratio(lots, cash)
+    ratio, unpriced = _long_exposure(lots, cash)
     trims = plan_risk_off_trims(
         lots, cash, section, risk_off=True, now_ts=now, risk_off_since=since,
     )
     for trim in trims:
         _log_would_trim(tenant, trim)
-    reason = "shadow" if trims else "none"
+    if trims:
+        reason = "shadow"
+    elif unpriced:
+        reason = "unpriced"
+    else:
+        reason = "none"
     return _finish_boundary(
-        tenant, boundary, reason, ratio=ratio, cash=cash, trims=len(trims),
+        tenant, boundary, reason,
+        ratio=ratio, cash=cash, trims=len(trims), unpriced=unpriced,
     )
+
+
+def _priced_lot(lot: dict, prices: dict) -> dict:
+    """Qty, price, and side only. Used when cash is already known to be unusable."""
+    symbol = str(lot.get("symbol") or "")
+    try:
+        price = float(prices.get(symbol) or lot.get("current_price") or 0)
+        qty = float(lot.get("qty", lot.get("amount")) or 0)
+    except (TypeError, ValueError):
+        price, qty = 0.0, 0.0
+    return {
+        "qty": qty,
+        "price": price,
+        "side": str(lot.get("side") or "long"),
+    }
 
 
 def _lot_view(lot: dict, prices: dict, config_raw: dict | None, now_ts: int) -> dict:

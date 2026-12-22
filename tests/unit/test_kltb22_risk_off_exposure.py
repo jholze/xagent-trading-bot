@@ -456,6 +456,7 @@ class TestRuntime(unittest.TestCase):
         self.assertIn("reason=none", summaries[0])
         self.assertIn("would_trim=0", summaries[0])
         self.assertIn("cash=100000.00", summaries[0])
+        self.assertIn("unpriced=0", summaries[0])
         self.assertIn("invested_ratio=", summaries[0])
         self.assertNotIn("invested_ratio=na", summaries[0])
 
@@ -481,7 +482,7 @@ class TestRuntime(unittest.TestCase):
         self.assertEqual(on_lines, [
             (
                 "risk_off_exposure summary tenant=tenant_a reason=risk_on "
-                "invested_ratio=na cash=na would_trim=0"
+                "invested_ratio=na cash=na would_trim=0 unpriced=na"
             ),
         ])
 
@@ -497,6 +498,203 @@ class TestRuntime(unittest.TestCase):
         self.assertEqual(late["reason"], "cadence")
         self.assertEqual(off["reason"], "disabled")
         self.assertEqual(lines, [])
+
+    def test_missing_candles_log_regime_unknown_and_retry(self):
+        from unittest.mock import patch
+
+        lines = []
+
+        def fetch(_sym, _tf, _limit):
+            return None
+
+        deps = self._deps(self._lots())
+        deps["fetch_daily"] = fetch
+        with patch("logger.log", side_effect=lambda message, level="INFO": lines.append(str(message))):
+            first = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=deps,
+            )
+            second = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=deps,
+            )
+        self.assertEqual(first["reason"], "regime_unknown")
+        self.assertIsNone(first["risk_off"])
+        self.assertEqual(second["reason"], "regime_unknown")
+        summaries = [line for line in lines if "risk_off_exposure summary" in line]
+        self.assertEqual(len(summaries), 2)
+        self.assertTrue(all("reason=regime_unknown" in line for line in summaries))
+        self.assertTrue(all("unpriced=na" in line for line in summaries))
+        self.assertFalse(any("reason=risk_on" in line for line in summaries))
+
+    def test_regime_fetch_error_retries_inside_the_slack_window(self):
+        from unittest.mock import patch
+
+        lines = []
+
+        def fetch(_sym, _tf, _limit):
+            raise RuntimeError("candles down")
+
+        deps = self._deps(self._lots())
+        deps["fetch_daily"] = fetch
+        with patch("logger.log", side_effect=lambda message, level="INFO": lines.append(str(message))):
+            first = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=deps,
+            )
+            second = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now + 60, deps=deps,
+            )
+        self.assertEqual(first["reason"], "regime")
+        self.assertEqual(second["reason"], "regime")
+        summaries = [line for line in lines if "risk_off_exposure summary" in line]
+        self.assertEqual(len(summaries), 2)
+        self.assertTrue(all("reason=regime " in line for line in summaries))
+        self.assertFalse(any("reason=regime_unknown" in line for line in summaries))
+
+    def test_logged_ratio_excludes_the_short(self):
+        from unittest.mock import patch
+
+        lots = [
+            {
+                "symbol": "AAA/USDT",
+                "timeframe": "15m",
+                "amount": 10.0,
+                "average_entry": 100.0,
+                "first_buy_at": self.entry,
+                "side": "long",
+            },
+            {
+                "symbol": "BBB/USDT",
+                "timeframe": "15m",
+                "amount": 1000.0,
+                "average_entry": 100.0,
+                "first_buy_at": self.entry,
+                "side": "short",
+            },
+        ]
+        lines = []
+        with patch("logger.log", side_effect=lambda message, level="INFO": lines.append(str(message))):
+            out = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=self._deps(lots, cash=100_000.0),
+            )
+        self.assertEqual(out["reason"], "none")
+        self.assertEqual(out["trims"], 0)
+        summaries = [line for line in lines if "risk_off_exposure summary" in line]
+        self.assertEqual(summaries, [
+            (
+                "risk_off_exposure summary tenant=tenant_a reason=none "
+                "invested_ratio=0.0099 cash=100000.00 would_trim=0 unpriced=0"
+            ),
+        ])
+        self.assertFalse(any("would_trim" in line and "BBB/USDT" in line for line in lines))
+
+    def test_log_write_failure_is_swallowed(self):
+        from unittest.mock import patch
+
+        small = [{
+            "symbol": "AAA/USDT",
+            "timeframe": "15m",
+            "amount": 1.0,
+            "average_entry": 100.0,
+            "first_buy_at": self.entry,
+            "side": "long",
+        }]
+        with patch("logger.log", side_effect=RuntimeError("log down")):
+            out = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=self._deps(small, cash=100_000.0),
+            )
+        self.assertEqual(out["reason"], "none")
+        again = maybe_apply_risk_off_exposure_limit(
+            _runtime_cfg(), now_ts=self.now, deps=self._deps(small, cash=100_000.0),
+        )
+        self.assertEqual(again["reason"], "already")
+
+    def test_book_loader_failure_is_logged(self):
+        from unittest.mock import patch
+
+        deps = self._deps(self._lots())
+
+        def boom():
+            raise RuntimeError("book down")
+
+        deps["load_lots"] = boom
+        lines = []
+        with patch("logger.log", side_effect=lambda message, level="INFO": lines.append(str(message))):
+            out = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=deps,
+            )
+        self.assertEqual(out["reason"], "book")
+        self.assertEqual(lines, [
+            (
+                "risk_off_exposure summary tenant=tenant_a reason=book "
+                "invested_ratio=na cash=na would_trim=0 unpriced=na"
+            ),
+        ])
+
+    def test_unpriced_long_is_not_reported_as_ratio_zero(self):
+        from unittest.mock import patch
+
+        lots = [{
+            "symbol": "AAA/USDT",
+            "timeframe": "15m",
+            "amount": 10.0,
+            "average_entry": 100.0,
+            "first_buy_at": self.entry,
+            "side": "long",
+        }]
+        deps = self._deps(lots, cash=100_000.0)
+        deps["load_prices"] = lambda _symbols: {}
+        lines = []
+        with patch("logger.log", side_effect=lambda message, level="INFO": lines.append(str(message))):
+            out = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=deps,
+            )
+        self.assertEqual(out["reason"], "unpriced")
+        self.assertEqual(out["trims"], 0)
+        self.assertEqual(lines, [
+            (
+                "risk_off_exposure summary tenant=tenant_a reason=unpriced "
+                "invested_ratio=na cash=100000.00 would_trim=0 unpriced=1"
+            ),
+        ])
+        self.assertNotIn("invested_ratio=0.0000", lines[0])
+        self.assertNotIn("reason=none", lines[0])
+
+    def test_unpriced_lot_keeps_a_priced_trim_as_shadow(self):
+        from unittest.mock import patch
+
+        lots = [
+            {
+                "symbol": "AAA/USDT",
+                "timeframe": "15m",
+                "amount": 100.0,
+                "average_entry": 200.0,
+                "first_buy_at": self.entry,
+                "side": "long",
+            },
+            {
+                "symbol": "BBB/USDT",
+                "timeframe": "15m",
+                "amount": 10.0,
+                "average_entry": 50.0,
+                "first_buy_at": self.entry,
+                "side": "long",
+            },
+        ]
+        deps = self._deps(lots, cash=1_000.0)
+        deps["load_prices"] = lambda _symbols: {"AAA/USDT": 100.0}
+        lines = []
+        with patch("logger.log", side_effect=lambda message, level="INFO": lines.append(str(message))):
+            out = maybe_apply_risk_off_exposure_limit(
+                _runtime_cfg(), now_ts=self.now, deps=deps,
+            )
+        self.assertEqual(out["reason"], "shadow")
+        self.assertGreaterEqual(out["trims"], 1)
+        summaries = [line for line in lines if "risk_off_exposure summary" in line]
+        self.assertEqual(len(summaries), 1)
+        self.assertIn("reason=shadow", summaries[0])
+        self.assertIn("invested_ratio=na", summaries[0])
+        self.assertIn("unpriced=1", summaries[0])
+        self.assertTrue(any("would_trim" in line and "AAA/USDT" in line for line in lines))
+        self.assertFalse(any("would_trim" in line and "BBB/USDT" in line for line in lines))
 
     def test_unlisted_tenant_is_never_trimmed(self):
         from core.tenant_context import tenant_context
@@ -758,8 +956,7 @@ class TestPaperLedger(unittest.TestCase):
             "tenant_id": lambda: "tenant_a",
         }
         with patch(
-            "risk.risk_off_exposure_runtime._execute_trim",
-            create=True,
+            "services.trading_service.TradingService.execute_order",
             side_effect=AssertionError("sell"),
         ), patch("price_fetcher.get_prices_batch", return_value={symbol: 10.0}), patch(
             "logger.log", side_effect=lambda message, level="INFO": lines.append(str(message)),
