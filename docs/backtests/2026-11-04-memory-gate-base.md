@@ -63,7 +63,7 @@ Windows: W1 2026-07-28T22:00 to 2026-08-26T22:00 UTC, W2 2026-08-26T22:00 to 202
 
 ### Buy & Hold comparison
 
-> B&H figures predate #827 (costs cancelled at equity[0]); B&H about 0.7-1.4 pp too high.
+> B&H figures predate #827 (costs cancelled at equity[0]). The ~0.7-1.4 pp inflation applies to return, excess return, PnL, and the first month. Per-symbol rows divide by `per_leg` and do not move. Max drawdown only changes when the cash-to-first-net drop is the worst peak-to-trough.
 
 #### baseline: strategy vs Buy & Hold
 

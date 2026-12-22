@@ -225,7 +225,10 @@ def buy_and_hold(
         qty = per_leg * (1.0 - fee) / (entry * (1.0 + slip))
         vals = []
         for p in points:
-            if p == start or p < ts[i]:  # still cash: not bought yet
+            # p == start == ts[i]: the fill is at that open. The point stays
+            # cash so the cost shows on the next sample, matching strategy_equity.
+            # Any earlier point is cash too (the leg is not open yet).
+            if p == start or p < ts[i]:
                 vals.append(per_leg)
                 continue
             # last bar that closed at or before p (bar open + bar_seconds <= p)

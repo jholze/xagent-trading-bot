@@ -258,6 +258,10 @@ def _arm_shared_poll(monkeypatch, cfg, *, buys: list, enqueued: list):
         return 1
 
     monkeypatch.setattr("services.eval_queue_runtime.enqueue_entry_15m_eval", _enqueue)
+    monkeypatch.setattr(
+        "data.cmc_market_cap.resolve_market_cap_usd",
+        lambda symbol, coin=None: 50_000_000,
+    )
 
     class _Market:
         def fetch_ohlcv(self, *_a, **_k):
@@ -594,6 +598,90 @@ def test_shared_loop_on_a_fresh_thread_does_not_bind(monkeypatch):
     assert not thread.is_alive()
     assert box.get("ok") is True, box
     assert entered == []
+
+
+def test_shared_watch_resolves_market_cap_and_rejects_bad_caps(monkeypatch, tmp_path):
+    """Shadow and on call resolve_market_cap_usd, not the cache peek.
+
+    Unknown (None) and a cap under the 5M floor are skipped. A resolved cap
+    above the floor still notes (shadow) or enqueues (on).
+    """
+    from services import entry_sensor_loop
+
+    cases = (
+        (None, "market cap unknown", True),
+        (1_000_000, "market cap $1.0M < $5.0M min", True),
+        (50_000_000, "", False),
+    )
+    for mode in ("shadow", "on"):
+        for mcap, reason, rejected in cases:
+            _isolate_watch(monkeypatch, tmp_path)
+            peek_calls: list[str] = []
+            resolve_calls: list[tuple] = []
+            logs: list[str] = []
+            enqueued: list[dict] = []
+
+            def _peek(symbol, _calls=peek_calls):
+                _calls.append(symbol)
+                return 100_000_000.0
+
+            def _resolve(symbol, coin=None, _calls=resolve_calls, _mcap=mcap):
+                _calls.append((symbol, coin))
+                return _mcap
+
+            monkeypatch.setattr("data.cmc_market_cap.peek_cached_market_cap_usd", _peek)
+            monkeypatch.setattr("data.cmc_market_cap.resolve_market_cap_usd", _resolve)
+            monkeypatch.setattr(
+                "services.shared_sensor_watchlist.load_rank_rows",
+                lambda *_a, **_k: [
+                    {
+                        "symbol": "BBB/USDT",
+                        "quote_volume_24h": 2_000_000,
+                        "relative_strength": 40,
+                    },
+                ],
+            )
+            monkeypatch.setattr(
+                entry_sensor_loop,
+                "log",
+                lambda message, level="INFO", _logs=logs: _logs.append(str(message)),
+            )
+            monkeypatch.setattr(
+                "services.observe_streams.mirror_record",
+                lambda *_a, **_k: None,
+            )
+            monkeypatch.setattr(entry_sensor_loop, "_cycle_tenant_ids", lambda: ["default"])
+            loop, orch = _arm_shared_poll(
+                monkeypatch, _sensor_cfg(mode), buys=[], enqueued=enqueued,
+            )
+            # _arm installs a passing cap. Put the case double back on top of it.
+            monkeypatch.setattr("data.cmc_market_cap.peek_cached_market_cap_usd", _peek)
+            monkeypatch.setattr("data.cmc_market_cap.resolve_market_cap_usd", _resolve)
+            if mode == "shadow":
+                loop._observe_shared_shadow(orch, _sensor_cfg(mode))
+            else:
+                watch_15m_state.set_watch(
+                    "BBB/USDT", "4h", reason="shared_watchlist", ttl_hours=24,
+                )
+                loop._poll_shared(orch, _sensor_cfg(mode))
+
+            assert peek_calls == [], (mode, mcap, peek_calls)
+            assert len(resolve_calls) == 1, (mode, mcap, resolve_calls)
+            symbol, coin = resolve_calls[0]
+            assert symbol == "BBB/USDT"
+            if mode == "shadow":
+                assert coin is None
+            else:
+                assert coin == {"symbol": "BBB/USDT", "timeframe": "4h", "active": True}
+            if rejected:
+                assert enqueued == [], (mode, mcap)
+                assert any(reason in line for line in logs), (mode, mcap, logs)
+                assert not any("would_fan_out" in line for line in logs)
+            elif mode == "shadow":
+                assert any("would_fan_out" in line for line in logs), logs
+                assert enqueued == []
+            else:
+                assert len(enqueued) == 1, (mode, mcap, logs)
 
 
 _SET = settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])

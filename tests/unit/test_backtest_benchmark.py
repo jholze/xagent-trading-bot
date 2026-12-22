@@ -208,7 +208,9 @@ def test_827_flat_price_hand_calculated_round_trip_cost():
     assert m["return_pct"] == pytest.approx(FLAT_RET, abs=1e-9)
     assert m["pnl_usdt"] == pytest.approx(CAP * FLAT_RET / 100.0, abs=1e-9)  # about -13.90
     assert b["per_symbol"]["FLAT/USDT"]["return_pct"] == pytest.approx(m["return_pct"], abs=1e-12)
-    assert m["months"][0]["return_pct"] == pytest.approx(FLAT_RET, abs=1e-9)  # single (first) month bucket
+    # 2026-09-28..2026-10-03 spans two month buckets. 2026-09 carries the round
+    # trip, 2026-10 is 0, and months[0] pins the first month.
+    assert m["months"][0]["return_pct"] == pytest.approx(FLAT_RET, abs=1e-9)
     assert m["max_dd_pct"] == pytest.approx(-FLAT_RET, abs=1e-9)  # cash -> first net mark is a drawdown
 
 

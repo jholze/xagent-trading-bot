@@ -8,7 +8,9 @@
   ],
   "patterns": [
     "aria_bot.py",
-    "*.live.json"
+    "*.live.json",
+    "services/entry_sensor_loop.py",
+    "services/eval_queue_runtime.py"
   ],
   "config_json": {
     "path": "config.json",

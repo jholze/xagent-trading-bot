@@ -575,7 +575,7 @@ def _observe_shared_shadow(orchestrator, cfg: dict) -> None:
     is not fetched again. The cursor walks the rest of the list next cycle.
     """
     from core.tenant_context import current_tenant_context
-    from data.cmc_market_cap import passes_market_cap_filter, peek_cached_market_cap_usd
+    from data.cmc_market_cap import passes_market_cap_filter, resolve_market_cap_usd
     from services.shared_sensor_watchlist import shared_shadow_ohlcv_budget
 
     if current_tenant_context() is not None:
@@ -638,8 +638,10 @@ def _observe_shared_shadow(orchestrator, cfg: dict) -> None:
         )
         if not passes_vol_spike_prefilter(metrics, cfg):
             continue
-        mcap = peek_cached_market_cap_usd(symbol)
-        mcap_ok, mcap_reason = passes_market_cap_filter(mcap, cfg)
+        # Rank rows have no market cap. Resolve, and reject a still-unknown cap.
+        # The candle count and deadline above are unchanged (#852 N3).
+        mcap = resolve_market_cap_usd(symbol, None)
+        mcap_ok, mcap_reason = passes_market_cap_filter(mcap, cfg, require_known=True)
         if not mcap_ok:
             log(f"15m shared shadow skip {symbol}: {mcap_reason}", "INFO")
             continue
@@ -653,7 +655,7 @@ def _poll_shared(orchestrator, cfg: dict) -> None:
     Live path for mode ``on`` only. Shadow uses ``_observe_shared_shadow``.
     """
     from core.tenant_context import current_tenant_context
-    from data.cmc_market_cap import passes_market_cap_filter, peek_cached_market_cap_usd
+    from data.cmc_market_cap import passes_market_cap_filter, resolve_market_cap_usd
 
     if _shared_watchlist_mode(cfg) != "on":
         return
@@ -709,8 +711,9 @@ def _poll_shared(orchestrator, cfg: dict) -> None:
             )
             if not passes_vol_spike_prefilter(metrics, cfg):
                 continue
-            mcap = peek_cached_market_cap_usd(symbol)
-            mcap_ok, mcap_reason = passes_market_cap_filter(mcap, cfg)
+            # Same resolver as the legacy poll. A still-unknown cap is a skip (#852 N3).
+            mcap = resolve_market_cap_usd(symbol, coin)
+            mcap_ok, mcap_reason = passes_market_cap_filter(mcap, cfg, require_known=True)
             if not mcap_ok:
                 log(f"15m sensor skip {symbol}: {mcap_reason}", "INFO")
                 continue
