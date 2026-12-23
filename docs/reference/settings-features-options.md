@@ -136,6 +136,25 @@ Committed `shadow` for both tenants follows the KLTB-17 addendum (`auswertungen/
 
 Mongo: a tenant body that replaces `entry_sensor_15m` and omits this block falls back to `hold_override_by_mode.MOMENTUM` = `block`. This change writes no tenant body.
 
+## Shadow filter variants (`entry_sensor_15m.shadow_variants`, KLTB-24)
+
+The live gates stay the committed values (`vol_spike_mult` 3.0, `fakeout_min_body_atr_ratio` 0.3, `require_ema_breakout` false, `block_buy_if_rsi_4h_above` 65). `shadow_variants` scores extra gate sets on the same metrics and writes an observe row. It does not change the buy, the size, or the hold.
+
+| key | committed | meaning |
+| --- | --- | --- |
+| `entry_sensor_15m.shadow_variants.enabled` | `true` | Kill switch. Only the JSON boolean `true` turns the variants on. |
+| `entry_sensor_15m.shadow_variants.variants` | A1, A2 | Each item has `name` and any of `vol_spike_mult`, `fakeout_min_body_atr_ratio`, `require_ema_breakout`, `block_buy_if_rsi_4h_above`. A key the item omits stays at the live config. |
+| `entry_sensor_15m.shadow_variants.max_bytes` | `2000000` | Rotate a shadow JSONL when the file is larger. This matches the 2 MB tail `maybe_rotate_jsonl` reads. A missing or invalid pair logs one WARNING and still appends. |
+| `entry_sensor_15m.shadow_variants.keep_lines` | `2000` | Lines kept after a rotation. At the measured row size this fits in the 2 MB tail. |
+| `entry_sensor_15m.shadow_variants.dedupe_holds` | `true` | Only the JSON boolean `true` writes a hold at most once per tenant, symbol, and candle, and again when a variant's failing gate name changes. The numeric rationale is not a new row. One memory slot per tenant and symbol, stored after the append succeeds. |
+| `entry_sensor_15m.shadow_variants.hold_log` | `entry_sensor_shadow_variants.jsonl` | Hold and prefilter rows. |
+| `entry_sensor_15m.shadow_variants.buy_log` | `entry_sensor_shadow_variants_buy.jsonl` | Rows whose sensor gates triggered. Kept apart from hold volume. |
+| `entry_sensor_15m.inactive_skip_log_interval_sec` | `300` | Minimum seconds between INFO lines for one tenant and symbol whose mode is not `active`. A missing or invalid value means no line. |
+
+A1 sets `require_ema_breakout` true. A2 sets `vol_spike_mult` 4.0, `fakeout_min_body_atr_ratio` 0.45, and `require_ema_breakout` true. Hold rows and sensor-triggered rows are separate JSONL files. The same snapshot is on the decision audit (`sensor_shadow`) and on `entry_lineage.sensor_shadow` when the sensor order is placed. `tools/sensor_shadow_report.py` treats that order snapshot as the durable source and joins it to paper fills by `record_id` or by `entry_lineage.entry_order_id`. A real buy is a filled order. Sensor-triggered rows with no fill count once per tenant, symbol, and candle (`unmatched`). Backtests call `pause_shadow_publish` around `evaluate_with_market` and do not write. `candle_still_open` uses the cache fetch time (`metrics_at`). An unknown clock is null.
+
+A 15m job skipped because the effective mode is not `active` logs `entry_sensor_15m skip tenant=<id> symbol=<symbol>: mode=<mode>` at INFO. That skip is not a shadow row. Python does not fill these numbers. `apply_effective_config` deep-merges, so a tenant body that replaces `entry_sensor_15m` and omits `shadow_variants` inherits the block. A tenant turns the variants off by setting `shadow_variants.enabled` to false.
+
 ## RISK_OFF exposure limit (`risk.risk_off_exposure_limit`, KLTB-22 / #818)
 
 On each closed eval bar, while the configured daily regime is RISK_OFF and has been RISK_OFF for `hysteresis_hours`, the pass picks the weakest unlocked long until the long invested ratio is at or under `max_exposure_pct`. Long mark is `qty * price` for lots whose side is not `short`. Open shorts are left out of that mark and are never trim candidates. Cash is the figure the book loader returns. One pass, weakest unrealized percent first. A partial whose slice is under `risk.min_sell_notional_usdt` is skipped, not upgraded to a full close. Locked lots (`auto_sell_blocked`) and lots younger than `min_hold_hours` are skipped. Missing entry time is skipped.

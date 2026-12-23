@@ -158,6 +158,20 @@ def _process_entry_15m_job(orchestrator, job: EvalJob, price: float, coin: dict)
             vol_avg_period=vol_avg_period,
         )
     if not passes_vol_spike_prefilter(metrics, cfg):
+        try:
+            from services.entry_sensor_shadow import note_prefilter_hold
+
+            note_prefilter_hold(
+                symbol=job.symbol,
+                metrics=metrics,
+                cfg=cfg,
+                tenant_id=job.tenant_id,
+            )
+        except Exception as exc:
+            log(
+                f"entry_sensor_15m shadow prefilter failed {job.symbol}: {exc}",
+                "WARNING",
+            )
         return {"action": "HOLD", "symbol": job.symbol, "normalized_action": "HOLD"}
 
     cooldown_h = float(cfg.get("cooldown_after_reject_hours", 2))
@@ -169,6 +183,21 @@ def _process_entry_15m_job(orchestrator, job: EvalJob, price: float, coin: dict)
 
     mode = str(cfg.get("mode", "shadow")).strip().lower()
     if mode != "active":
+        try:
+            from core.tenant_context import resolve_tenant_id
+            from services.entry_sensor_shadow import note_inactive_mode_skip
+
+            note_inactive_mode_skip(
+                tenant=resolve_tenant_id(job.tenant_id),
+                symbol=str(job.symbol or ""),
+                mode=mode,
+                cfg=cfg,
+            )
+        except Exception as exc:
+            log(
+                f"entry_sensor_15m skip log failed {job.symbol}: {exc}",
+                "WARNING",
+            )
         return {"action": "HOLD", "symbol": job.symbol, "normalized_action": "HOLD"}
 
     # Shared 15m watch is global — operator buy/clear must not block satellites.

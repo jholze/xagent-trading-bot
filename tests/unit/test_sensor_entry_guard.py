@@ -477,7 +477,7 @@ class TestDecisionEngineTradingModeLifecycle(unittest.TestCase):
         ), patch(
             "price_fetcher.is_gate_tradeable", return_value=True
         ):
-            norm, sources, conf, rationale, shadow = engine._apply_entry_sensor_buy(
+            norm, sources, conf, rationale, shadow, _shadow_record = engine._apply_entry_sensor_buy(
                 HOLD, [], 50.0, "XENTRY15/USDT", market, technical
             )
         self.assertEqual(norm, BUY)
@@ -534,7 +534,7 @@ class TestDecisionEngineTradingModeLifecycle(unittest.TestCase):
         ), patch(
             "price_fetcher.is_gate_tradeable", return_value=True
         ):
-            norm, sources, conf, rationale, shadow = engine._apply_entry_sensor_buy(
+            norm, sources, conf, rationale, shadow, _shadow_record = engine._apply_entry_sensor_buy(
                 HOLD, [], 50.0, "XENTRY15/USDT", market, technical
             )
         self.assertEqual(norm, HOLD)

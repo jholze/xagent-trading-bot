@@ -71,6 +71,7 @@ ORDER_CARRY_FIELDS = (
     "decision_size_after_mult",
     "decision_cap_applied",
     "decision_context",
+    "decision_sensor_shadow",
     "prior_attempt_id",
 )
 
@@ -108,6 +109,61 @@ def _channel_token(value: Any) -> str | None:
     if text in LOT_ENTRY_CHANNELS:
         return text
     return None
+
+
+def clean_sensor_shadow(raw: Any) -> dict | None:
+    """Whitelist the observe snapshot. Unknown and secret-like keys are dropped."""
+    if not isinstance(raw, dict):
+        return None
+    variants_out: list[dict] = []
+    raw_variants = raw.get("variants")
+    if isinstance(raw_variants, (list, tuple)):
+        for item in raw_variants:
+            if not isinstance(item, dict):
+                continue
+            name = _text(item.get("name"))
+            if not name or any(part in name.lower() for part in _SECRET_PARTS):
+                continue
+            gate = _text(item.get("gate")) or ""
+            if any(part in gate.lower() for part in _SECRET_PARTS):
+                gate = ""
+            variants_out.append({
+                "name": name,
+                "would_pass": bool(item.get("would_pass")),
+                "would_block": bool(item.get("would_block")),
+                "gate": gate,
+            })
+    metrics_in = raw.get("metrics") if isinstance(raw.get("metrics"), dict) else {}
+    metrics: dict[str, Any] = {}
+    for key in ("volume_spike_ratio", "body_atr_ratio", "rsi_4h", "ema", "atr", "close"):
+        metrics[key] = _finite(metrics_in.get(key))[0]
+    momentum = metrics_in.get("price_momentum")
+    metrics["price_momentum"] = None if momentum is None else bool(momentum)
+    still = metrics_in.get("candle_still_open")
+    metrics["candle_open"] = _text(metrics_in.get("candle_open"))
+    metrics["candle_still_open"] = None if still is None else bool(still)
+    metrics["metrics_at"] = _text(metrics_in.get("metrics_at"))
+    record_id = _text(raw.get("record_id"))
+    if not record_id and not variants_out:
+        return None
+    rsi_checked = raw.get("rsi_checked")
+    triggered = raw.get("sensor_triggered")
+    shadow_only = raw.get("shadow_only")
+    return {
+        "record_id": record_id,
+        "timestamp": _text(raw.get("timestamp")),
+        "tenant_id": _text(raw.get("tenant_id")),
+        "symbol": _text(raw.get("symbol")),
+        "real_decision": _text(raw.get("real_decision")),
+        "real_action": _text(raw.get("real_action")),
+        "real_reason": _text(raw.get("real_reason")),
+        "sensor_triggered": None if triggered is None else bool(triggered),
+        "shadow_only": None if shadow_only is None else bool(shadow_only),
+        "final_action": _text(raw.get("final_action")),
+        "rsi_checked": None if rsi_checked is None else bool(rsi_checked),
+        "variants": variants_out,
+        "metrics": metrics,
+    }
 
 
 def _text(value: Any) -> str | None:
@@ -272,6 +328,16 @@ def stamp_decision_on_order(
         merged.update(extended)
         order.decision_context = merged
 
+    sources = list(getattr(analysis, "sources", None) or [])
+    order_source = _text(getattr(order, "source", None))
+    if "entry_sensor_15m" in sources or order_source == "entry_sensor_15m":
+        shadow = getattr(analysis, "sensor_shadow", None)
+        if not isinstance(shadow, dict):
+            shadow = getattr(analysis, "decision_sensor_shadow", None)
+        cleaned = clean_sensor_shadow(shadow)
+        if cleaned:
+            _set("decision_sensor_shadow", cleaned)
+
 
 def copy_decision_lineage(src: Any, dst: Any) -> None:
     """Put decision observations back on an order object risk rebuilt.
@@ -350,6 +416,7 @@ def decision_lineage_from_order(order: Any, *, timeframe: str | None = None) -> 
         "decision_volatility_tier",
         "decision_strategy_profile",
         "decision_cap_applied",
+        "decision_sensor_shadow",
     )
     if not any(getattr(order, name, None) not in (None, "", [], {}) for name in stamped_names):
         return None
@@ -398,6 +465,9 @@ def decision_lineage_from_order(order: Any, *, timeframe: str | None = None) -> 
         block["volume_factor"] = None
     if provenance:
         block["provenance"] = provenance
+    cleaned_shadow = clean_sensor_shadow(getattr(order, "decision_sensor_shadow", None))
+    if cleaned_shadow:
+        block["sensor_shadow"] = cleaned_shadow
     block["missing"] = _missing_map(block)
     if volume_field == "conflict":
         block["missing"]["volume_factor"] = "volume_factor_conflict"
@@ -436,6 +506,9 @@ def lineage_from_mapping(raw: Any, *, timeframe: str | None = None, source: str 
         block["entry_order_id"] = _text(raw.get("entry_order_id"))
     if raw.get("entry_allocation_id"):
         block["entry_allocation_id"] = _text(raw.get("entry_allocation_id"))
+    cleaned_shadow = clean_sensor_shadow(raw.get("sensor_shadow"))
+    if cleaned_shadow:
+        block["sensor_shadow"] = cleaned_shadow
     provenance = {}
     if "atr_pct" in extended and block["atr"] is None:
         provenance["atr"] = "atr_pct_kept_in_extended"
@@ -533,6 +606,9 @@ def lot_lineage_record(lineage: dict | None, *, order_id: str | None = None) -> 
             str(k): v for k, v in lineage["provenance"].items()
             if not any(part in str(k).lower() for part in _SECRET_PARTS)
         }
+    cleaned_shadow = clean_sensor_shadow(lineage.get("sensor_shadow"))
+    if cleaned_shadow:
+        record["sensor_shadow"] = cleaned_shadow
     if not record["missing"]:
         record["missing"] = _missing_map(record)
     return record
@@ -726,6 +802,9 @@ def public_lineage(block: Any) -> dict | None:
         out["provenance"][str(key)] = value
     if not out["provenance"]:
         out.pop("provenance")
+    cleaned_shadow = clean_sensor_shadow(block.get("sensor_shadow"))
+    if cleaned_shadow:
+        out["sensor_shadow"] = cleaned_shadow
     return out
 
 

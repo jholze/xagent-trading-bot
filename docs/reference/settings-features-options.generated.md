@@ -42,7 +42,7 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | `desk` | `<dict len=3>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `dry_run_defaults` | `<dict len=29>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `entry_guard` | `<dict len=9>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
-| `entry_sensor_15m` | `<dict len=38>` | 15m volume sensor. shared_watchlist.mode is off, shadow (log only; candle fetches capped), or on. |
+| `entry_sensor_15m` | `<dict len=40>` | 15m volume sensor. shared_watchlist.mode is off, shadow (log only; candle fetches capped), or on. |
 | `exit_realtime` | `<dict len=13>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_rotation` | `<dict len=3>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |
 | `exit_sensor` | `<dict len=8>` | _Open code / DOCUMENTATION; no curated one-liner yet._ |

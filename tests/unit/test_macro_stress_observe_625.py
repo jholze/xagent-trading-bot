@@ -571,7 +571,7 @@ def _engine_stack(
                 patch.object(
                     engine,
                     "_apply_entry_sensor_buy",
-                    side_effect=lambda n, s, c, *a, **k: (n, s, c, "", ""),
+                    side_effect=lambda n, s, c, *a, **k: (n, s, c, "", "", None),
                 )
             )
         if merge_sell is not None:

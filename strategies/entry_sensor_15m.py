@@ -23,6 +23,19 @@ class EntrySensor15mResult:
     volume_spike_ratio: float = 0.0
     # Memory size-down (1.0 = full planned sensor USDT)
     size_mult: float = 1.0
+    # Observe-only. Empty unless this call reached the vol/RSI/body/EMA gates
+    # and shadow_variants.enabled is true. Trading reads none of these.
+    shadow_variants: tuple = ()
+    reached_gates: bool = False
+
+
+# Gate keys a shadow variant may override. Values live in config only.
+SHADOW_GATE_KEYS = (
+    "vol_spike_mult",
+    "fakeout_min_body_atr_ratio",
+    "require_ema_breakout",
+    "block_buy_if_rsi_4h_above",
+)
 
 
 def _metrics_key(symbol: str, tenant_id: str | None = None) -> str:
@@ -70,19 +83,109 @@ def clear_pending_for_tests() -> None:
     _pending_metrics.clear()
 
 
+def first_failing_gate(
+    metrics: dict | None,
+    cfg: dict,
+    rsi_4h: float | None,
+    *,
+    include_rsi: bool,
+) -> tuple[str | None, str]:
+    """First blocking gate and the rationale the live sensor already uses.
+
+    Order with RSI is the live order: volume, 4h RSI, body/ATR, EMA.
+    The prefilter omits RSI. Defaults match the historical literals in this
+    function (2.0 / 75 / 0.3), not a second config.
+    """
+    if not metrics:
+        return "metrics", ""
+    vol_mult = float(cfg.get("vol_spike_mult", 2.0))
+    spike = float(metrics.get("volume_spike_ratio", 0))
+    if spike < vol_mult:
+        return "vol_spike", f"vol spike {spike:.2f}x < {vol_mult}x"
+    if include_rsi:
+        rsi_cap = float(cfg.get("block_buy_if_rsi_4h_above", 75))
+        rsi_value = float(rsi_4h)
+        if rsi_value > rsi_cap:
+            return "rsi_4h", f"4h RSI {rsi_value:.1f} > {rsi_cap}"
+    min_body = float(cfg.get("fakeout_min_body_atr_ratio", 0.3))
+    body_ratio = float(metrics.get("body_atr_ratio", 0))
+    if body_ratio < min_body:
+        return "body_atr", f"body/atr {body_ratio:.2f} < {min_body}"
+    if cfg.get("require_ema_breakout", False) and not metrics.get("price_momentum"):
+        return "ema_breakout", "EMA breakout required but not met"
+    return None, ""
+
+
+def configured_shadow_variants(cfg: dict | None) -> list[dict]:
+    """Named overrides. Only the literal ``enabled: true`` turns them on."""
+    if not isinstance(cfg, dict):
+        return []
+    block = cfg.get("shadow_variants")
+    if not isinstance(block, dict) or block.get("enabled") is not True:
+        return []
+    raw = block.get("variants")
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        overrides = {key: item[key] for key in SHADOW_GATE_KEYS if key in item}
+        out.append({"name": name, "overrides": overrides})
+    return out
+
+
+def shadow_variant_rows(
+    metrics: dict | None,
+    cfg: dict,
+    rsi_4h: float | None,
+    *,
+    include_rsi: bool,
+) -> tuple[dict, ...]:
+    """Would-pass / would-block for each variant. Does not read or write cfg."""
+    try:
+        variants = configured_shadow_variants(cfg)
+    except Exception as exc:
+        from logger import log
+
+        log(f"entry_sensor_15m shadow variants failed: {exc}", "WARNING")
+        return ()
+    if not variants or not metrics:
+        return ()
+    rows: list[dict] = []
+    for variant in variants:
+        merged = dict(cfg)
+        merged.update(variant["overrides"])
+        try:
+            gate, _reason = first_failing_gate(
+                metrics, merged, rsi_4h, include_rsi=include_rsi,
+            )
+        except Exception as exc:
+            from logger import log
+
+            log(
+                f"entry_sensor_15m shadow variant {variant['name']} failed: {exc}",
+                "WARNING",
+            )
+            continue
+        rows.append({
+            "name": variant["name"],
+            "would_pass": gate is None,
+            "would_block": gate is not None,
+            "gate": gate or "",
+        })
+    return tuple(rows)
+
+
 def passes_vol_spike_prefilter(metrics: dict | None, cfg: dict) -> bool:
     """Cheap 15m-only gate for the poll loop; RSI/tech_buy decided in DecisionEngine."""
     if not metrics:
         return False
-    vol_mult = float(cfg.get("vol_spike_mult", 2.0))
-    if float(metrics.get("volume_spike_ratio", 0)) < vol_mult:
-        return False
-    min_body = float(cfg.get("fakeout_min_body_atr_ratio", 0.3))
-    if float(metrics.get("body_atr_ratio", 0)) < min_body:
-        return False
-    if cfg.get("require_ema_breakout", False) and not metrics.get("price_momentum"):
-        return False
-    return True
+    gate, _reason = first_failing_gate(metrics, cfg, None, include_rsi=False)
+    return gate is None
 
 
 def evaluate_entry_sensor_15m(
@@ -151,39 +254,17 @@ def evaluate_entry_sensor_15m(
 
     vol_mult = float(cfg.get("vol_spike_mult", 2.0))
     spike = float(metrics.get("volume_spike_ratio", 0))
-    if spike < vol_mult:
+    # Same metrics the live gates just used. A variant failure stays off the result.
+    shadow_rows = shadow_variant_rows(metrics, cfg, rsi_4h, include_rsi=True)
+    gate, gate_reason = first_failing_gate(metrics, cfg, rsi_4h, include_rsi=True)
+    if gate is not None:
         return EntrySensor15mResult(
             triggered=False,
             shadow_only=shadow_only,
             volume_spike_ratio=spike,
-            rationale=f"vol spike {spike:.2f}x < {vol_mult}x",
-        )
-
-    rsi_cap = float(cfg.get("block_buy_if_rsi_4h_above", 75))
-    if rsi_4h > rsi_cap:
-        return EntrySensor15mResult(
-            triggered=False,
-            shadow_only=shadow_only,
-            volume_spike_ratio=spike,
-            rationale=f"4h RSI {rsi_4h:.1f} > {rsi_cap}",
-        )
-
-    min_body = float(cfg.get("fakeout_min_body_atr_ratio", 0.3))
-    body_ratio = float(metrics.get("body_atr_ratio", 0))
-    if body_ratio < min_body:
-        return EntrySensor15mResult(
-            triggered=False,
-            shadow_only=shadow_only,
-            volume_spike_ratio=spike,
-            rationale=f"body/atr {body_ratio:.2f} < {min_body}",
-        )
-
-    if cfg.get("require_ema_breakout", False) and not metrics.get("price_momentum"):
-        return EntrySensor15mResult(
-            triggered=False,
-            shadow_only=shadow_only,
-            volume_spike_ratio=spike,
-            rationale="EMA breakout required but not met",
+            rationale=gate_reason,
+            shadow_variants=shadow_rows,
+            reached_gates=True,
         )
 
     # Memory gates (caller may inject flags; pure)
@@ -200,6 +281,8 @@ def evaluate_entry_sensor_15m(
             shadow_only=shadow_only,
             volume_spike_ratio=spike,
             rationale=mem.reason or "memory_block",
+            shadow_variants=shadow_rows,
+            reached_gates=True,
         )
 
     action = BUY_STRONG if tech_already_buy else BUY
@@ -219,4 +302,6 @@ def evaluate_entry_sensor_15m(
         shadow_only=shadow_only,
         volume_spike_ratio=spike,
         size_mult=size_m,
+        shadow_variants=shadow_rows,
+        reached_gates=True,
     )
