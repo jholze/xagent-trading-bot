@@ -53,6 +53,9 @@ def test_only_listed_config_keys_are_money_path():
     assert money_path_touched(["execution/factory.py"], None, rules) is True
     assert money_path_touched(["services/gainer_signal/pure.py"], None, rules) is True
     assert money_path_touched(["services/dca_sniper/loop.py"], None, rules) is True
+    assert money_path_touched(["services/universe/split.py"], None, rules) is True
+    assert money_path_touched(["services/gainer_universe/chase_guard.py"], None, rules) is True
+    assert money_path_touched(["services/universe_helper/x.py"], None, rules) is False
     assert (
         money_path_touched(["config.json"], {"cmc.api"}, rules) is False
     )
@@ -105,6 +108,18 @@ def test_sensor_loop_and_eval_queue_trigger_the_money_path_gate():
     assert money_path_touched(["services/eval_queue_runtime.py.bak"], None, rules) is False
     assert money_path_touched(["tests/services/eval_queue_runtime.py"], None, rules) is False
     assert money_path_touched(["services/shared_sensor_watchlist.py"], None, rules) is False
+
+
+def test_universe_and_gainer_universe_dirs_are_money_path():
+    """Gardening pass 2026-12-07: these dirs gate buys but were missing from the list."""
+    rules = _rules()
+    assert "services/universe/" in rules["prefixes"]
+    assert "services/gainer_universe/" in rules["prefixes"]
+    for name in ("services/universe/split.py", "services/gainer_universe/chase_guard.py"):
+        touched = _decide(files=[name])
+        assert touched.money_path is True, name
+        assert touched.ok is False
+        assert any(OWNER_LABEL in item for item in touched.failures)
 
 
 def test_table_and_evidence_heading():
