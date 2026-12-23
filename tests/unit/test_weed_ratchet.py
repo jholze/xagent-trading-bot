@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import io
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +13,7 @@ from pathlib import Path
 from scripts.ci import weed_ratchet as w
 
 ROOT = Path(__file__).resolve().parents[2]
+QUIET = "def f():\n    try:\n        g()\n    except Exception:\n        return 1\n"
 
 
 def rules(source: str, path: str = "strategies/x.py") -> list[str]:
@@ -62,3 +66,142 @@ def test_repo_stays_within_baseline():
         [sys.executable, "scripts/ci/weed_ratchet.py"], cwd=ROOT, capture_output=True, text=True, check=False
     )
     assert proc.returncode == 0, proc.stderr
+
+
+def _run(argv: list[str]) -> tuple[int, str]:
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        rc = w.main(argv)
+    return rc, err.getvalue()
+
+
+def test_missing_baseline_fails_closed(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.setattr(w, "REPO_ROOT", repo)
+    monkeypatch.setattr(w, "scan_worktree", lambda: ([], []))
+    rc, err = _run([])
+    assert rc == 1 and "missing baseline" in err
+    assert not (repo / "ci" / "weed_baseline.json").exists()
+    rc, err = _run(["--update-baseline"])
+    assert rc == 1 and "missing baseline" in err
+    assert not (repo / "ci" / "weed_baseline.json").exists()
+
+
+def test_update_baseline_rejects_increases(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    path = repo / "ci" / "weed_baseline.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(w, "REPO_ROOT", repo)
+    hit = w.Hit("quiet-except", "a.py", 4)
+    monkeypatch.setattr(w, "scan_worktree", lambda: ([hit], []))
+    rc, err = _run(["--update-baseline"])
+    assert rc == 1 and "refusing to raise" in err
+    assert json.loads(path.read_text(encoding="utf-8")) == {}
+
+
+def test_rebaseline_permits_a_deliberate_increase(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    path = repo / "ci" / "weed_baseline.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(w, "REPO_ROOT", repo)
+    hit = w.Hit("quiet-except", "a.py", 4)
+    monkeypatch.setattr(w, "scan_worktree", lambda: ([hit], []))
+    rc, err = _run(["--rebaseline"])
+    assert rc == 0 and "rebaseline raised" in err and "a.py [quiet-except] 0 -> 1" in err
+    assert json.loads(path.read_text(encoding="utf-8"))["quiet-except"]["a.py"] == 1
+
+    missing = tmp_path / "fresh"
+    monkeypatch.setattr(w, "REPO_ROOT", missing)
+    rc, err = _run(["--rebaseline"])
+    assert rc == 0
+    written = missing / "ci" / "weed_baseline.json"
+    assert written.is_file()
+    assert json.loads(written.read_text(encoding="utf-8"))["quiet-except"]["a.py"] == 1
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=Weed Test", "-c", "user.email=weed@example.com", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _commit_all(repo: Path, message: str) -> None:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", message)
+
+
+def _init_repo(repo: Path) -> None:
+    repo.mkdir()
+    _git(repo, "init", "-b", "base")
+    (repo / "pkg").mkdir()
+    (repo / "ci").mkdir()
+    (repo / "pkg" / "ok.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "ci" / "weed_baseline.json").write_text(
+        json.dumps({"iso-parse": {}, "quiet-except": {}, "tenant-default": {}}) + "\n",
+        encoding="utf-8",
+    )
+    _commit_all(repo, "base")
+
+
+def _write_baseline(repo: Path, quiet: dict[str, int]) -> None:
+    (repo / "ci" / "weed_baseline.json").write_text(
+        json.dumps({"iso-parse": {}, "quiet-except": quiet, "tenant-default": {}}) + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_against_base_rejects_hits_two_prs_would_each_baseline(tmp_path, monkeypatch):
+    """Each branch matches its own baseline and still fails --against the shared base.
+
+    An unrelated branch that adds no hit stays green, including when it is behind
+    a base that already recorded a hit. A stale baseline that rewrites the file
+    conflicts and asks for a rebase instead of landing a count the base no longer allows.
+    """
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    monkeypatch.setattr(w, "REPO_ROOT", repo)
+
+    _git(repo, "checkout", "-b", "adds-a")
+    (repo / "pkg" / "a.py").write_text(QUIET, encoding="utf-8")
+    _write_baseline(repo, {"pkg/a.py": 1})
+    _commit_all(repo, "add a")
+    assert _run([])[0] == 0
+    rc, err = _run(["--against", "base"])
+    assert rc == 1 and "adds weeds relative to base" in err and "pkg/a.py" in err
+
+    _git(repo, "checkout", "base")
+    _git(repo, "checkout", "-b", "adds-b")
+    (repo / "pkg" / "b.py").write_text(QUIET, encoding="utf-8")
+    _write_baseline(repo, {"pkg/b.py": 1})
+    _commit_all(repo, "add b")
+    assert _run([])[0] == 0
+    rc, err = _run(["--against", "base"])
+    assert rc == 1 and "pkg/b.py" in err
+
+    _git(repo, "checkout", "base")
+    (repo / "pkg" / "a.py").write_text(QUIET, encoding="utf-8")
+    _write_baseline(repo, {"pkg/a.py": 1})
+    _commit_all(repo, "base records a")
+    _git(repo, "checkout", "-b", "unrelated")
+    (repo / "pkg" / "note.py").write_text("note = 1\n", encoding="utf-8")
+    _commit_all(repo, "note only")
+    assert _run(["--against", "base"])[0] == 0
+
+    _git(repo, "checkout", "-b", "behind", "base~1")
+    (repo / "pkg" / "note.py").write_text("note = 2\n", encoding="utf-8")
+    _commit_all(repo, "behind, no new hit")
+    assert _run(["--against", "base"])[0] == 0
+
+    _git(repo, "checkout", "-b", "stale-baseline", "base~1")
+    _write_baseline(repo, {"pkg/z.py": 1})
+    (repo / "pkg" / "note.py").write_text("note = 3\n", encoding="utf-8")
+    _commit_all(repo, "stale baseline")
+    rc, err = _run(["--against", "base"])
+    assert rc == 1 and "Rebase onto base" in err

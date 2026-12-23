@@ -98,7 +98,7 @@ drawdown, measured on paper first; see the evidence rules in `AGENTS.md` and `do
 - Levels: unit (`tests/unit`, default target of `run_unit_tests.sh`), property tests (hypothesis), integration
   (`-m integration`, optional, slow), Telegram E2E (`-m telegram_e2e`, optional), backtests (`python -m backtest.harness`).
 - Must be green before a PR: local unit suite; in CI the required check `unit`
-  (`classify` + `pytest` + `review-gates` + `hypothesis-evidence` + `ruff`). PR body needs an `Evidence` heading or a
+  (`classify` + `pytest` + `review-gates` + `hypothesis-evidence` + `ruff` + `weed-ratchet`). PR body needs an `Evidence` heading or a
   `docs/evidence/*.md`; money-path PRs need `owner-approved` (Jens, or Kay for staging merges) and `docs/evidence/<pr-or-issue>.md`.
 - Coverage expectations: no coverage threshold in CI (OPEN). Rule: existing assertions frozen, new behavior gets new tests.
 - Mobile viewports: Telegram UI, no web viewports defined; desk UI viewports OPEN (proposed 1280x800 and 390x844).
