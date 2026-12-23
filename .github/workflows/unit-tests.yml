@@ -184,10 +184,11 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-      - name: Ratchet weeds against the PR base
+      - name: Ratchet weeds
         env:
-          WEED_RATCHET_BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 scripts/ci/weed_ratchet.py --against "$WEED_RATCHET_BASE"
+          WEED_RATCHET_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          WEED_RATCHET_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci/weed_ratchet.py --pr-base-ref "$WEED_RATCHET_BASE_REF" --pr-base-sha "$WEED_RATCHET_BASE_SHA"
 
   unit:
     name: unit

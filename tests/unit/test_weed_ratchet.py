@@ -205,3 +205,69 @@ def test_against_base_rejects_hits_two_prs_would_each_baseline(tmp_path, monkeyp
     _commit_all(repo, "stale baseline")
     rc, err = _run(["--against", "base"])
     assert rc == 1 and "Rebase onto base" in err
+
+
+def test_against_ref_for_pr_is_staging_only():
+    assert w.against_ref_for_pr("staging", "abc") == "abc"
+    assert w.against_ref_for_pr("main", "abc") is None
+    assert w.against_ref_for_pr("release/v1", "abc") is None
+
+
+def test_pr_base_other_than_staging_uses_the_baseline_check(tmp_path, monkeypatch):
+    """A staging->main release stays inside its baseline and still fails --against main."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    _git(repo, "branch", "main")
+    _git(repo, "checkout", "-b", "staging")
+    (repo / "pkg" / "a.py").write_text(QUIET, encoding="utf-8")
+    _write_baseline(repo, {"pkg/a.py": 1})
+    _commit_all(repo, "staging hit")
+    monkeypatch.setattr(w, "REPO_ROOT", repo)
+
+    rc, err = _run(["--against", "main"])
+    assert rc == 1 and "pkg/a.py" in err
+    rc, err = _run(["--pr-base-ref", "main", "--pr-base-sha", "main"])
+    assert rc == 0, err
+    rc, err = _run(["--pr-base-ref", "staging", "--pr-base-sha", "main"])
+    assert rc == 1 and "pkg/a.py" in err
+
+
+def test_workflow_runs_the_ratchet_for_every_base():
+    text = (ROOT / ".github" / "workflows" / "unit-tests.yml").read_text(encoding="utf-8")
+    job = text.split("\n  weed-ratchet:\n", 1)[1].split("\n  unit:\n", 1)[0]
+    assert "--pr-base-ref" in job and "pull_request.base.ref" in job
+    assert "--against" not in job
+    assert "\n    if:" not in job
+
+
+def test_invalid_against_ref_includes_git_stderr(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    monkeypatch.setattr(w, "REPO_ROOT", repo)
+    rc, err = _run(["--against", "nope123"])
+    assert rc == 1
+    assert "Rebase onto nope123" not in err
+    assert "conflict" not in err.lower()
+    assert "nope123" in err
+    assert "merge-tree" in err
+
+
+def test_against_follows_a_pure_rename(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    monkeypatch.setattr(w, "REPO_ROOT", repo)
+    (repo / "pkg" / "old.py").write_text(QUIET, encoding="utf-8")
+    _write_baseline(repo, {"pkg/old.py": 1})
+    _commit_all(repo, "hit on old")
+    _git(repo, "checkout", "-b", "renamed")
+    _git(repo, "mv", "pkg/old.py", "pkg/new.py")
+    _write_baseline(repo, {"pkg/new.py": 1})
+    _commit_all(repo, "rename")
+    rc, err = _run(["--against", "base"])
+    assert rc == 0, err
+
+    (repo / "pkg" / "new.py").write_text(QUIET + QUIET, encoding="utf-8")
+    _write_baseline(repo, {"pkg/new.py": 2})
+    _commit_all(repo, "grew after rename")
+    rc, err = _run(["--against", "base"])
+    assert rc == 1 and "pkg/new.py" in err

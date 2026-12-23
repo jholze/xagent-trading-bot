@@ -13,14 +13,24 @@ admit a new hit. Two branches that each match their own baseline still fail
 here when either one adds a hit REF does not have, and they cannot both land
 and leave the base over the ratchet. A branch that adds no hits stays within
 REF after the merge, including when it is behind REF, so an unrelated PR does
-not go red because the base moved. A conflict means the branch is not up to
-date: rebase onto REF and run this again. ``--against`` reads committed
-trees. It does not see uncommitted edits, and it does not write the file.
+not go red because the base moved. A pure rename keeps the old path's
+allowance. A split that leaves hits on a new path is growth: waive those
+lines with ``weed-ok``, or land the new path on the base first.
+``--rebaseline`` does not waive ``--against``. A conflict means the branch is
+not up to date: rebase onto REF and run this again. ``--against`` reads
+committed trees. It does not see uncommitted edits, and it does not write
+the file.
+
+CI passes ``--pr-base-ref`` and ``--pr-base-sha``. The merge comparison runs
+only when the base branch is ``staging``. Any other base, including the
+``staging`` to ``main`` release, runs the plain baseline check. That job
+always runs.
 
 Run the same command locally and in CI::
 
     python3 scripts/ci/weed_ratchet.py                         # worktree vs baseline
     python3 scripts/ci/weed_ratchet.py --against origin/staging
+    python3 scripts/ci/weed_ratchet.py --pr-base-ref staging --pr-base-sha origin/staging
     python3 scripts/ci/weed_ratchet.py --update-baseline       # lock in a reduction
     python3 scripts/ci/weed_ratchet.py --rebaseline            # adopt reviewed hits
 
@@ -291,6 +301,10 @@ def scan_treeish(tree: str) -> tuple[list[Hit], list[str]]:
     return scan_tree(files, blobs.__getitem__)
 
 
+def _git_detail(proc: subprocess.CompletedProcess[str]) -> str:
+    return "\n".join(part for part in (proc.stderr.strip(), proc.stdout.strip()) if part)
+
+
 def _merge_tree(ref: str) -> tuple[str | None, str | None]:
     proc = subprocess.run(
         ["git", "merge-tree", "--write-tree", "--messages", ref, "HEAD"],
@@ -298,16 +312,60 @@ def _merge_tree(ref: str) -> tuple[str | None, str | None]:
         capture_output=True,
         text=True,
     )
-    if proc.returncode not in (0, 1):
-        detail = (proc.stderr or proc.stdout).strip()
-        return None, f"could not merge HEAD with {ref}: {detail}"
     tree = next((line.strip() for line in proc.stdout.splitlines() if _TREE_OID.fullmatch(line.strip())), "")
-    if proc.returncode == 1 or not tree:
+    detail = _git_detail(proc)
+    if proc.returncode not in (0, 1) or not tree:
+        return None, f"could not merge HEAD with {ref}.\n{detail}".rstrip()
+    if proc.returncode == 1:
         return None, (
             f"merge with {ref} conflicts. Rebase onto {ref} so the branch is up to date, "
-            f"then re-run the ratchet.\n{proc.stdout.strip()}"
+            f"then re-run the ratchet.\n{detail}"
         )
     return tree, None
+
+
+def rename_map(base: str, head: str) -> tuple[dict[str, str], str | None]:
+    """Old path to new path for pure renames between two trees."""
+    proc = subprocess.run(
+        ["git", "diff", "-z", "-M", "--name-status", "--diff-filter=R", base, head],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return {}, _git_detail(proc) or f"git diff failed ({proc.returncode})"
+    parts = proc.stdout.split("\0")
+    mapping: dict[str, str] = {}
+    index = 0
+    while index + 2 < len(parts):
+        status, old, new = parts[index], parts[index + 1], parts[index + 2]
+        index += 3
+        if status.startswith("R") and old and new:
+            mapping[old] = new
+    return mapping, None
+
+
+def counts_with_renames(
+    base_counts: dict[str, dict[str, int]], renames: dict[str, str]
+) -> dict[str, dict[str, int]]:
+    allowed = {rule: dict(files) for rule, files in base_counts.items()}
+    for files in allowed.values():
+        for old, new in renames.items():
+            if old in files:
+                files[new] = files.get(new, 0) + files[old]
+    return allowed
+
+
+def against_ref_for_pr(base_ref: str, base_sha: str) -> str | None:
+    """Ref for the merge comparison. Only a PR into staging uses it.
+
+    A release PR into main compares two trees that diverged on purpose.
+    ``--against main`` then reports every hit staging holds above main.
+    That PR runs the plain baseline check instead. The job still runs.
+    """
+    if base_ref == "staging":
+        return base_sha
+    return None
 
 
 def check_against(ref: str) -> int:
@@ -318,6 +376,10 @@ def check_against(ref: str) -> int:
     assert tree is not None
     merged_hits, problems = scan_treeish(tree)
     base_hits, _base_problems = scan_treeish(ref)
+    renames, rename_err = rename_map(ref, tree)
+    if rename_err:
+        print(f"could not read renames between {ref} and the merge.\n{rename_err}", file=sys.stderr)
+        return 1
     raw = _git_blob(tree, "ci/weed_baseline.json")
     if raw is None:
         print(
@@ -331,7 +393,9 @@ def check_against(ref: str) -> int:
         print(parse_err, file=sys.stderr)
         return 1
     errors = list(problems)
-    grew_vs_base = check(merged_hits, counts(base_hits), noun=f"base {ref}")
+    grew_vs_base = check(
+        merged_hits, counts_with_renames(counts(base_hits), renames), noun=f"base {ref}"
+    )
     if grew_vs_base:
         errors.append(
             f"this change adds weeds relative to {ref}. "
@@ -363,15 +427,32 @@ def main(argv: list[str] | None = None) -> int:
         metavar="REF",
         help="Check the merge of HEAD into REF. Counts may not grow past REF or the merged baseline.",
     )
+    ap.add_argument(
+        "--pr-base-ref",
+        help="PR base branch name. The merge comparison runs only when this is staging.",
+    )
+    ap.add_argument(
+        "--pr-base-sha",
+        help="PR base commit, used when --pr-base-ref is staging.",
+    )
     args = ap.parse_args(argv)
     if args.update_baseline and args.rebaseline:
         print("pass only one of --update-baseline and --rebaseline", file=sys.stderr)
         return 1
-    if args.against and (args.update_baseline or args.rebaseline):
-        print("--against only checks; it does not write the baseline", file=sys.stderr)
+    if (args.against or args.pr_base_ref) and (args.update_baseline or args.rebaseline):
+        print("the check flags do not write the baseline", file=sys.stderr)
         return 1
-    if args.against:
-        return check_against(args.against)
+    if args.against and args.pr_base_ref:
+        print("pass either --against or --pr-base-ref, not both", file=sys.stderr)
+        return 1
+    against = args.against
+    if args.pr_base_ref:
+        if args.pr_base_ref == "staging" and not args.pr_base_sha:
+            print("--pr-base-ref staging needs --pr-base-sha", file=sys.stderr)
+            return 1
+        against = against_ref_for_pr(args.pr_base_ref, args.pr_base_sha or "")
+    if against:
+        return check_against(against)
 
     hits, problems = scan_worktree()
     current = counts(hits)
