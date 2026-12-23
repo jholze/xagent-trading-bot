@@ -47,48 +47,119 @@ def _funding_ttl_sec(config_raw: dict | None = None) -> float:
     return float(arch.get("funding_cache_ttl_sec", 300))
 
 
+# Epoch seconds of the OHLCV fetch, carried on the frame. The 15m cache can
+# serve a partial candle for up to its TTL after the close; the still-open
+# flag is compared to this stamp, not to the later score time.
+_FETCHED_AT_ATTR = "ohlcv_fetched_at"
+
+
+def _attach_fetched_at(df: pd.DataFrame | None, fetched_at) -> pd.DataFrame | None:
+    """Stamp the cache or network fetch time on the frame. Never raises."""
+    if df is None or fetched_at is None or isinstance(fetched_at, bool):
+        return df
+    try:
+        stamp = float(fetched_at)
+    except (TypeError, ValueError, OverflowError):
+        return df
+    if stamp != stamp or stamp in (float("inf"), float("-inf")):
+        return df
+    try:
+        df.attrs[_FETCHED_AT_ATTR] = stamp
+    except Exception as exc:
+        log(f"ohlcv fetched_at stamp failed: {exc}", "WARNING")
+    return df
+
+
+def _fetched_at_epoch(df) -> float | None:
+    attrs = getattr(df, "attrs", None)
+    if not isinstance(attrs, dict):
+        return None
+    raw = attrs.get(_FETCHED_AT_ATTR)
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        stamp = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if stamp != stamp or stamp in (float("inf"), float("-inf")):
+        return None
+    return stamp
+
+
+def _utc_stamp(moment) -> str | None:
+    from datetime import datetime, timezone
+
+    if not isinstance(moment, datetime):
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    else:
+        moment = moment.astimezone(timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _candle_open_fields(df: pd.DataFrame, now) -> dict:
     """Open time and still-open flag from the frame's own timestamps.
 
     Bar width is the gap between the last two ``ts`` values. A timestamp at
     or above 1e11 is treated as milliseconds. No width is invented.
+
+    ``candle_still_open`` is compared to the frame's fetch time
+    (``ohlcv_fetched_at``). ``now`` is used only when that stamp is absent.
+    When neither clock is known the flag and ``metrics_at`` are null.
+    A timestamp that cannot be converted yields no candle fields.
     """
     if df is None or "ts" not in getattr(df, "columns", []):
         return {}
     try:
         last = float(df["ts"].iloc[-1])
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return {}
-    if last != last:
+    if last != last or last in (float("inf"), float("-inf")):
         return {}
     scale = 0.001 if abs(last) >= 10**11 else 1.0
     width = None
     if len(df) >= 2:
         try:
             prev = float(df["ts"].iloc[-2])
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             prev = None
-        if prev is not None and prev == prev:
+        if prev is not None and prev == prev and prev not in (float("inf"), float("-inf")):
             delta = (last - prev) * scale
             if delta > 0:
                 width = delta
     from datetime import datetime, timezone
 
-    if now is None:
-        now = datetime.now(timezone.utc)
-    else:
+    try:
+        open_dt = datetime.fromtimestamp(last * scale, tz=timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return {}
+    clock = None
+    metrics_at = None
+    fetched = _fetched_at_epoch(df)
+    if fetched is not None:
+        try:
+            clock = datetime.fromtimestamp(fetched, tz=timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            clock = None
+        metrics_at = _utc_stamp(clock)
+    elif now is not None:
         try:
             if now.tzinfo is None:
                 now = now.replace(tzinfo=timezone.utc)
+            else:
+                now = now.astimezone(timezone.utc)
         except AttributeError:
-            return {}
-    open_dt = datetime.fromtimestamp(last * scale, tz=timezone.utc)
+            now = None
+        clock = now
+        metrics_at = _utc_stamp(clock)
     still = None
-    if width is not None:
-        still = (now - open_dt).total_seconds() < width
+    if width is not None and clock is not None:
+        still = (clock - open_dt).total_seconds() < width
     return {
         "candle_open": open_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "candle_still_open": still,
+        "metrics_at": metrics_at,
     }
 
 
@@ -586,7 +657,10 @@ class MarketService:
                     cache = ohlcv_cache_from_config(self._config_raw)
                     cached = cache.get(symbol, timeframe, limit)
                     if cached and cached.bars:
-                        return self._bars_to_dataframe(cached.bars)
+                        return _attach_fetched_at(
+                            self._bars_to_dataframe(cached.bars),
+                            cached.fetched_at,
+                        )
             except Exception:
                 cache = None
 
@@ -597,9 +671,10 @@ class MarketService:
                 if since_ms is not None:
                     kwargs["since"] = int(since_ms)
                 bars = exchange.fetch_ohlcv(symbol, **kwargs)
+                fetched_at = time.time()
                 if cache and bars and since_ms is None:
                     cache.set(symbol, timeframe, limit, bars, exchange=ex_name)
-                return self._bars_to_dataframe(bars)
+                return _attach_fetched_at(self._bars_to_dataframe(bars), fetched_at)
             except Exception as e:
                 log(f"{ex_name.capitalize()} fetch failed for {symbol}: {e}", "WARNING")
         return None

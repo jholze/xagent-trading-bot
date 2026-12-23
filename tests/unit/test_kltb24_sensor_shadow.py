@@ -61,8 +61,11 @@ def _cfg(*, enabled=True):
     out = dict(LIVE)
     out["shadow_variants"] = {
         "enabled": enabled,
-        "max_bytes": 8000000,
-        "keep_lines": 20000,
+        "max_bytes": 2000000,
+        "keep_lines": 2000,
+        "dedupe_holds": True,
+        "hold_log": "entry_sensor_shadow_variants.jsonl",
+        "buy_log": "entry_sensor_shadow_variants_buy.jsonl",
         "variants": copy.deepcopy(VARIANTS),
     }
     out["inactive_skip_log_interval_sec"] = 300
@@ -95,16 +98,21 @@ def _trading(result) -> str:
 
 def _allow_writes(monkeypatch, tmp_path):
     monkeypatch.setenv("ENTRY_SENSOR_SHADOW_UNDER_TEST", "1")
-    path = tmp_path / "entry_sensor_shadow_variants.jsonl"
-    monkeypatch.setattr(
-        "services.entry_sensor_shadow.shadow_log_path",
-        lambda: str(path),
-    )
-    return path
+    hold = tmp_path / "entry_sensor_shadow_variants.jsonl"
+    buy = tmp_path / "entry_sensor_shadow_variants_buy.jsonl"
+
+    def _path(filename=None):
+        text = str(filename or "")
+        if "buy" in text:
+            return str(buy)
+        return str(hold)
+
+    monkeypatch.setattr("services.entry_sensor_shadow.shadow_log_path", _path)
+    return hold, buy
 
 
 def test_trading_fields_byte_identical_with_shadow_on_or_off(tmp_path, monkeypatch):
-    path = _allow_writes(monkeypatch, tmp_path)
+    hold, buy = _allow_writes(monkeypatch, tmp_path)
     cases = (
         _metrics(spike=3.5, body=0.5, momentum=False),
         _metrics(spike=1.2, body=0.1, momentum=False),
@@ -132,7 +140,8 @@ def test_trading_fields_byte_identical_with_shadow_on_or_off(tmp_path, monkeypat
         assert off.shadow_variants == ()
         if on.reached_gates:
             assert {row["name"] for row in on.shadow_variants} == {"A1", "A2"}
-    assert not path.exists()
+    assert not hold.exists()
+    assert not buy.exists()
 
 
 def test_a1_blocks_missing_ema_and_a2_blocks_lower_spike():
@@ -158,7 +167,7 @@ def test_a1_blocks_missing_ema_and_a2_blocks_lower_spike():
 
 
 def test_kill_switch_off_records_nothing(tmp_path, monkeypatch):
-    path = _allow_writes(monkeypatch, tmp_path)
+    hold, buy = _allow_writes(monkeypatch, tmp_path)
     for enabled in (False, "false", "true", 1, 0, None):
         cfg = _cfg()
         cfg["shadow_variants"]["enabled"] = enabled
@@ -178,11 +187,13 @@ def test_kill_switch_off_records_nothing(tmp_path, monkeypatch):
             triggered=True,
         ) is None
     assert note_prefilter_hold(symbol="BBB/USDT", metrics=_metrics(), cfg=_cfg(enabled=False)) is None
-    assert not path.exists()
+    assert not hold.exists()
+    assert not buy.exists()
 
 
 def test_prefilter_record_skips_rsi(tmp_path, monkeypatch):
-    path = _allow_writes(monkeypatch, tmp_path)
+    reset_for_tests()
+    hold, _buy = _allow_writes(monkeypatch, tmp_path)
     record = note_prefilter_hold(
         symbol="BBB/USDT",
         metrics=_metrics(spike=1.0),
@@ -194,7 +205,7 @@ def test_prefilter_record_skips_rsi(tmp_path, monkeypatch):
     assert record["real_decision"] == "HOLD"
     assert record["metrics"]["rsi_4h"] is None
     assert all(row["gate"] != "rsi_4h" for row in record["variants"])
-    rows = load_jsonl(str(path))
+    rows = load_jsonl(str(hold))
     assert rows[0]["record_id"] == record["record_id"]
     full = build_shadow_record(
         symbol="BBB/USDT",
@@ -454,6 +465,38 @@ def test_candle_still_open_from_bar_width():
     )
     assert scaled["candle_open"] == still["candle_open"]
     assert scaled["candle_still_open"] is True
+    assert still["metrics_at"] is not None
+
+
+def test_candle_flag_uses_fetch_time_and_null_when_unknown():
+    df = _sample_15m_df(30, spike_last=True)
+    start = 1_700_000_000
+    df["ts"] = [start + i * 900 for i in range(30)]
+    last_open = start + 29 * 900
+    unknown = MarketService.compute_15m_sensor_metrics(df)
+    assert unknown["candle_open"].endswith("Z")
+    assert unknown["candle_still_open"] is None
+    assert unknown["metrics_at"] is None
+    fetched = last_open + 100
+    df.attrs["ohlcv_fetched_at"] = fetched
+    scored_late = datetime.fromtimestamp(last_open + 900, tz=timezone.utc)
+    still = MarketService.compute_15m_sensor_metrics(df, now=scored_late)
+    assert still["candle_still_open"] is True
+    assert still["metrics_at"] == datetime.fromtimestamp(fetched, tz=timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+
+
+def test_bad_candle_ts_does_not_raise():
+    df = _sample_15m_df(30, spike_last=True)
+    df["ts"] = [1.7e18] * 30
+    out = MarketService.compute_15m_sensor_metrics(df)
+    assert out is not None
+    assert out.get("candle_still_open") is None
+    df["ts"] = [float("inf")] * 30
+    again = MarketService.compute_15m_sensor_metrics(df)
+    assert again is not None
+    assert again.get("candle_still_open") is None
 
 
 def test_committed_config_pins_a1_a2():
@@ -465,6 +508,11 @@ def test_committed_config_pins_a1_a2():
     assert sensor["block_buy_if_rsi_4h_above"] == 65
     block = sensor["shadow_variants"]
     assert block["enabled"] is True
+    assert block["max_bytes"] == 2000000
+    assert block["keep_lines"] == 2000
+    assert block["dedupe_holds"] is True
+    assert block["hold_log"] == "entry_sensor_shadow_variants.jsonl"
+    assert block["buy_log"] == "entry_sensor_shadow_variants_buy.jsonl"
     assert sensor["inactive_skip_log_interval_sec"] == 300
     named = {item["name"]: item for item in block["variants"]}
     assert named["A1"] == {"name": "A1", "require_ema_breakout": True}
@@ -474,3 +522,421 @@ def test_committed_config_pins_a1_a2():
         "fakeout_min_body_atr_ratio": 0.45,
         "require_ema_breakout": True,
     }
+
+
+def test_gate_boundaries_pin_live_rationale():
+    """Each live gate's pass and fail text is pinned, including the boundary."""
+    passing = _metrics(spike=3.5, body=0.5, momentum=True)
+    cases = (
+        (_metrics(spike=2.99, body=0.5, momentum=True), 50.0, False, "vol spike 2.99x < 3.0x"),
+        (_metrics(spike=3.0, body=0.5, momentum=True), 50.0, True, "15m vol spike 3.00x, EMA9 breakout"),
+        (passing, 65.0, True, "15m vol spike 3.50x, EMA9 breakout"),
+        (passing, 65.1, False, "4h RSI 65.1 > 65.0"),
+        (_metrics(spike=3.5, body=0.29, momentum=True), 50.0, False, "body/atr 0.29 < 0.3"),
+        (_metrics(spike=3.5, body=0.30, momentum=True), 50.0, True, "15m vol spike 3.50x, EMA9 breakout"),
+        (_metrics(spike=3.5, body=0.5, momentum=False), 50.0, True, "15m vol spike 3.50x"),
+    )
+    ema_cfg = _cfg()
+    ema_cfg["require_ema_breakout"] = True
+    for metrics, rsi, triggered, rationale in cases:
+        for enabled in (False, True):
+            result = evaluate_entry_sensor_15m(
+                watched=True,
+                metrics=copy.deepcopy(metrics),
+                cfg=_cfg(enabled=enabled),
+                rsi_4h=rsi,
+            )
+            assert result.triggered is triggered
+            assert result.rationale == rationale
+            assert result.action == ("BUY" if triggered else "HOLD")
+    blocked = evaluate_entry_sensor_15m(
+        watched=True,
+        metrics=_metrics(spike=3.5, body=0.5, momentum=False),
+        cfg=ema_cfg,
+        rsi_4h=50.0,
+    )
+    assert blocked.triggered is False
+    assert blocked.rationale == "EMA breakout required but not met"
+    assert blocked.action == "HOLD"
+
+
+def test_open_lot_mtm_comes_from_lot_lineage_record():
+    from services.entry_lineage import lot_lineage_record
+    from services.entry_sensor_shadow import outcome_for_record
+
+    shadow = {
+        "record_id": "r1",
+        "timestamp": "2026-12-23T00:00:00Z",
+        "tenant_id": "default",
+        "symbol": "BBB/USDT",
+        "sensor_triggered": True,
+        "shadow_only": False,
+        "final_action": "BUY",
+        "real_decision": "BUY",
+        "real_action": "BUY",
+        "real_reason": "15m vol spike 3.50x",
+        "rsi_checked": True,
+        "variants": [
+            {"name": "A2", "would_pass": False, "would_block": True, "gate": "vol_spike"},
+        ],
+        "metrics": {"volume_spike_ratio": 3.5, "close": 1.1},
+    }
+
+    class Analysis:
+        rsi = 50.0
+        rationale = "15m vol spike 3.50x"
+        sources = ["entry_sensor_15m"]
+        timeframe = "4h"
+        sensor_shadow = shadow
+
+    order = TradeOrder(type="BUY", symbol="BBB/USDT", price=5.0, source="entry_sensor_15m")
+    order.order_id = "b1"
+    stamp_decision_on_order(order, Analysis(), timeframe="4h", source="entry_sensor_15m")
+    lineage = decision_lineage_from_order(order, timeframe="4h")
+    lot_block = lot_lineage_record(lineage, order_id="b1")
+    assert lot_block["sensor_shadow"]["record_id"] == "r1"
+    assert lot_block["entry_order_id"] == "b1"
+    priced = {
+        "amount": 2,
+        "current_price": 6,
+        "average_entry": 5,
+        "entry_lineage": copy.deepcopy(lot_block),
+    }
+    priced["entry_lineage"].pop("sensor_shadow")
+    orders = [{
+        "id": "b1",
+        "side": "buy",
+        "status": "filled",
+        "entry_lineage": {"sensor_shadow": shadow, "entry_order_id": "b1"},
+    }]
+    outcome = outcome_for_record(shadow, orders, [priced])
+    assert outcome["matched"] is True
+    assert outcome["open_mtm"] == 2
+    assert outcome["open_unpriced"] == 0
+
+    unpriced = {
+        "amount": 2,
+        "average_entry": 5,
+        "entry_lineage": {"entry_order_id": "b1"},
+    }
+    report = build_report([], orders, [unpriced])
+    assert report["open_lots_without_price"] == 1
+    variant = report["variants"]["A2"]
+    assert variant["real_buys"] == 1
+    assert variant["would_block"] == 1
+    assert variant["blocked_open_mtm"] is None
+    assert variant["unmatched"] == 0
+
+    noise = dict(shadow)
+    noise["record_id"] = "r-unmatched"
+    noise["real_decision"] = "BUY"
+    noise["final_action"] = "HOLD"
+    noise["sensor_triggered"] = True
+    missed = build_report([noise], [], [])
+    assert missed["variants"]["A2"]["real_buys"] == 0
+    assert missed["variants"]["A2"]["unmatched"] == 1
+    assert missed["variants"]["A2"]["would_block"] == 0
+
+
+def test_report_cli_reads_order_snapshot_without_jsonl(tmp_path):
+    from tools.sensor_shadow_report import main
+
+    shadow = {
+        "record_id": "r1",
+        "symbol": "BBB/USDT",
+        "tenant_id": "default",
+        "sensor_triggered": True,
+        "final_action": "BUY",
+        "variants": [
+            {"name": "A1", "would_pass": False, "would_block": True, "gate": "ema_breakout"},
+        ],
+    }
+    orders = tmp_path / "orders.json"
+    lots = tmp_path / "lots.json"
+    obs = tmp_path / "obs.json"
+    orders.write_text(json.dumps({
+        "orders": [{
+            "id": "b1",
+            "side": "buy",
+            "status": "filled",
+            "entry_lineage": {"sensor_shadow": shadow, "entry_order_id": "b1"},
+        }],
+    }), encoding="utf-8")
+    lots.write_text(json.dumps({
+        "lots": [{
+            "amount": 2,
+            "current_price": 6,
+            "average_entry": 5,
+            "entry_lineage": {"entry_order_id": "b1"},
+        }],
+    }), encoding="utf-8")
+    obs.write_text(json.dumps([shadow]), encoding="utf-8")
+    captured = {}
+
+    def _dump(payload, stream, indent=None):
+        captured["report"] = payload
+
+    import tools.sensor_shadow_report as report_mod
+
+    original = report_mod.json.dump
+    report_mod.json.dump = _dump
+    try:
+        assert main(["--orders", str(orders), "--lots", str(lots), "--obs", str(obs)]) == 0
+    finally:
+        report_mod.json.dump = original
+    variant = captured["report"]["variants"]["A1"]
+    assert variant["real_buys"] == 1
+    assert variant["would_block"] == 1
+    assert variant["blocked_open_mtm"] == 2
+    assert captured["report"]["open_lots_without_price"] == 0
+
+
+def test_hold_dedupe_and_buy_file(tmp_path, monkeypatch):
+    from services.entry_sensor_shadow import publish_shadow_record
+
+    reset_for_tests()
+    hold, buy = _allow_writes(monkeypatch, tmp_path)
+    metrics = _metrics(spike=1.0)
+    metrics["candle_open"] = "2026-12-23T12:00:00Z"
+    cfg = _cfg()
+    first = note_prefilter_hold(symbol="BBB/USDT", metrics=metrics, cfg=cfg, tenant_id="henry")
+    note_prefilter_hold(symbol="BBB/USDT", metrics=metrics, cfg=cfg, tenant_id="henry")
+    assert first is not None
+    assert len(load_jsonl(str(hold))) == 1
+    changed = _metrics(spike=1.5)
+    changed["candle_open"] = metrics["candle_open"]
+    note_prefilter_hold(symbol="BBB/USDT", metrics=changed, cfg=cfg, tenant_id="henry")
+    assert len(load_jsonl(str(hold))) == 2
+    triggered = build_shadow_record(
+        symbol="BBB/USDT",
+        metrics=metrics,
+        cfg=cfg,
+        rsi_4h=50.0,
+        include_rsi=True,
+        real_action="BUY",
+        real_reason="15m vol spike 3.50x",
+        triggered=True,
+        shadow_only=False,
+        final_action="BUY",
+        tenant_id="henry",
+    )
+    publish_shadow_record(triggered, cfg)
+    buy_rows = load_jsonl(str(buy))
+    assert [row["record_id"] for row in buy_rows] == [triggered["record_id"]]
+    assert triggered["record_id"] not in {row["record_id"] for row in load_jsonl(str(hold))}
+    reset_for_tests()
+
+
+def test_missing_rotation_limits_warn_once(monkeypatch):
+    from services.entry_sensor_shadow import _rotate_limits
+
+    reset_for_tests()
+    logged = []
+    monkeypatch.setattr(
+        "services.entry_sensor_shadow.log",
+        lambda message, level="INFO": logged.append((level, message)),
+    )
+    cfg = _cfg()
+    del cfg["shadow_variants"]["max_bytes"]
+    del cfg["shadow_variants"]["keep_lines"]
+    assert _rotate_limits(cfg) is None
+    assert _rotate_limits(cfg) is None
+    warnings = [message for level, message in logged if level == "WARNING"]
+    assert warnings == [
+        "entry_sensor_15m shadow rotation limits missing or invalid; rotation skipped",
+    ]
+    reset_for_tests()
+
+
+def test_attach_requires_symbol_and_tenant_and_skips_backtest(tmp_path, monkeypatch):
+    from services.entry_sensor_shadow import attach_final_shadow, pause_shadow_publish
+
+    hold, buy = _allow_writes(monkeypatch, tmp_path)
+    record = build_shadow_record(
+        symbol="BBB/USDT",
+        metrics=_metrics(momentum=True),
+        cfg=_cfg(),
+        rsi_4h=50.0,
+        include_rsi=True,
+        real_action="BUY",
+        real_reason="15m vol spike 3.50x, EMA9 breakout",
+        triggered=True,
+        final_action=None,
+        tenant_id="default",
+    )
+    assert record["real_decision"] is None
+    other = attach_final_shadow(
+        record,
+        symbol="CCC/USDT",
+        tenant_id="default",
+        final_action="BUY",
+        cfg=_cfg(),
+        publish=True,
+    )
+    assert other is None
+    stamped = attach_final_shadow(
+        record,
+        symbol="BBB/USDT",
+        tenant_id="default",
+        final_action="HOLD",
+        cfg=_cfg(),
+        publish=True,
+    )
+    assert stamped["final_action"] == "HOLD"
+    assert stamped["real_decision"] == "HOLD"
+    assert stamped["sensor_triggered"] is True
+    assert len(load_jsonl(str(buy))) == 1
+    with pause_shadow_publish():
+        again = build_shadow_record(
+            symbol="BBB/USDT",
+            metrics=_metrics(momentum=True),
+            cfg=_cfg(),
+            rsi_4h=50.0,
+            include_rsi=True,
+            real_action="BUY",
+            real_reason="15m vol spike 3.50x, EMA9 breakout",
+            triggered=True,
+            tenant_id="default",
+        )
+        attach_final_shadow(
+            again,
+            symbol="BBB/USDT",
+            tenant_id="default",
+            final_action="BUY",
+            cfg=_cfg(),
+            publish=True,
+        )
+    assert len(load_jsonl(str(buy))) == 1
+    assert not hold.exists()
+
+    def _backtest_frame():
+        return True
+
+    monkeypatch.setattr("services.entry_sensor_shadow._caller_is_backtest", _backtest_frame)
+    attach_final_shadow(
+        record,
+        symbol="BBB/USDT",
+        tenant_id="default",
+        final_action="BUY",
+        cfg=_cfg(),
+        publish=True,
+    )
+    assert len(load_jsonl(str(buy))) == 1
+
+
+def _decision_blob(analysis) -> str:
+    payload = {
+        "action": analysis.action,
+        "normalized_action": analysis.normalized_action,
+        "rationale": analysis.rationale,
+        "confidence": analysis.confidence,
+        "dca_usdt": float(getattr(analysis, "dca_usdt", 0) or 0),
+    }
+    return json.dumps(payload, sort_keys=True)
+
+
+def test_engine_decision_identical_with_shadow_off_on_and_raising(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    from core.config import BotConfig
+    from strategies.decision_engine import DecisionEngine
+    from strategies.entry_sensor_15m import clear_pending_for_tests, set_pending_sensor_metrics
+    from strategies.positions import clear_positions_memory
+    from strategies import watch_15m_state
+    import data_manager
+
+    reset_for_tests()
+    _allow_writes(monkeypatch, tmp_path)
+    clear_pending_for_tests()
+    clear_positions_memory()
+    watch_15m_state.reset_cache_for_tests()
+    monkeypatch.setattr(watch_15m_state, "_state_path", lambda: str(tmp_path / "watch.demo.json"))
+    symbol = "XENTRY15/USDT"
+    coin = {
+        "symbol": symbol,
+        "timeframe": "4h",
+        "active": True,
+        "strategy_params": {
+            "rsi_buy_low": 25,
+            "rsi_buy_high": 55,
+            "volume_multiplier": 1.5,
+            "stop_loss_pct": 50,
+        },
+    }
+    indicators = {
+        "rsi": 42.0,
+        "lower_bb": 0.95,
+        "middle_bb": 1.0,
+        "upper_bb": 1.05,
+        "vol_multiplier": 1.0,
+        "atr": 0.03,
+        "atr_pct": 3.0,
+    }
+    metrics = {"volume_spike_ratio": 3.5, "body_atr_ratio": 0.5, "price_momentum": True}
+
+    def _bot(enabled):
+        raw = copy.deepcopy(data_manager.get_config())
+        sensor = dict(raw.get("entry_sensor_15m") or {})
+        sensor.update(_cfg(enabled=enabled))
+        sensor["mode"] = "active"
+        sensor["hold_override_by_mode"] = {
+            "GRID": "slice_only",
+            "HYBRID": "allow_with_conditions",
+            "MOMENTUM": "legacy",
+            "DEFENSIVE": "off",
+        }
+        raw["entry_sensor_15m"] = sensor
+        raw["regime_detector"] = {**(raw.get("regime_detector") or {}), "enabled": False}
+        raw["strategy_allocator"] = {**(raw.get("strategy_allocator") or {}), "enabled": False}
+        raw["max_usdt_per_trade"] = 2500
+        risk = dict(raw.get("risk") or {})
+        risk["min_trade_usdt"] = 50
+        risk["venue_quality"] = {**(risk.get("venue_quality") or {}), "enabled": False}
+        raw["risk"] = risk
+        return BotConfig(raw=raw)
+
+    def _run(enabled, raiser=False):
+        clear_pending_for_tests()
+        set_pending_sensor_metrics(symbol, dict(metrics))
+        watch_15m_state.set_watch(symbol, "4h", rsi_4h=42.0)
+        monkeypatch.setattr("strategies.decision_engine.get_bot_config", lambda *_a, **_k: _bot(enabled))
+        engine = DecisionEngine()
+        if raiser:
+            def _boom(*_a, **_k):
+                raise RuntimeError("shadow publisher failed")
+
+            monkeypatch.setattr("services.entry_sensor_shadow.publish_shadow_record", _boom)
+        with patch.object(engine.market, "fetch_indicators", return_value=indicators), patch.object(
+            engine.market, "fetch_ohlcv_and_indicators", return_value=(None, indicators),
+        ), patch.object(
+            engine.market, "fetch_15m_sensor_metrics", return_value=None,
+        ), patch.object(engine.market, "fetch_funding_rate", return_value=None), patch(
+            "data.cmc_market_cap.resolve_market_cap_usd", return_value=25_000_000,
+        ), patch(
+            "price_fetcher.is_gate_tradeable", return_value=True,
+        ), patch(
+            "price_fetcher.is_listed_on_exchange", return_value=True,
+        ), patch(
+            "price_fetcher.get_ticker_price", return_value=1.0,
+        ), patch(
+            "price_fetcher.get_gate_prices_batch",
+            side_effect=lambda symbols: {item: 1.0 for item in symbols},
+        ), patch(
+            "services.venue_quality.check_venue_for_buy",
+            return_value=SimpleNamespace(ok=True, reasons=["fixture"]),
+        ):
+            return engine.evaluate(coin, 1.0)
+
+    off = _run(False)
+    on = _run(True)
+    raised = _run(True, raiser=True)
+    assert off.action == "BUY"
+    assert "15m vol spike 3.50x, EMA9 breakout" in (off.rationale or "")
+    assert _decision_blob(off) == _decision_blob(on) == _decision_blob(raised)
+    assert on.sensor_shadow["sensor_triggered"] is True
+    assert on.sensor_shadow["final_action"] == on.action
+    assert off.sensor_shadow is None
+    clear_pending_for_tests()
+    clear_positions_memory()
+    watch_15m_state.reset_cache_for_tests()
+    reset_for_tests()

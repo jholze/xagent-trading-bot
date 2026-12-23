@@ -283,12 +283,12 @@ class DecisionEngine:
     ) -> tuple:
         cfg = self._entry_sensor_cfg()
         if not cfg.get("enabled", True) or market.has_position:
-            return normalized, sources, confidence, "", ""
+            return normalized, sources, confidence, "", "", None
         if is_sell(normalized) or normalized == BUY_DCA:
-            return normalized, sources, confidence, "", ""
+            return normalized, sources, confidence, "", "", None
 
         if not watch_15m_state.is_watched(symbol):
-            return normalized, sources, confidence, "", ""
+            return normalized, sources, confidence, "", "", None
 
         metrics = consume_pending_sensor_metrics(symbol)
         if metrics is None:
@@ -358,10 +358,11 @@ class DecisionEngine:
             memory_flags=memory_flags,
             memory_entry_bias=memory_entry_bias,
         )
+        shadow_record = None
         try:
-            from services.entry_sensor_shadow import publish_from_result
+            from services.entry_sensor_shadow import record_from_sensor
 
-            self._pending_sensor_shadow = publish_from_result(
+            shadow_record = record_from_sensor(
                 symbol=symbol,
                 metrics=metrics,
                 cfg=cfg,
@@ -372,7 +373,7 @@ class DecisionEngine:
             log(f"entry_sensor_15m shadow record failed {symbol}: {exc}", "WARNING")
 
         if sensor is None or not sensor.triggered:
-            return normalized, sources, confidence, "", ""
+            return normalized, sources, confidence, "", "", shadow_record
 
         out_sources = list(sources)
         out_sources.append(ENTRY_SENSOR_SOURCE)
@@ -382,8 +383,8 @@ class DecisionEngine:
         if sensor.shadow_only:
             out_sources.append("entry_sensor_shadow")
             if normalized == HOLD:
-                return HOLD, out_sources, new_conf, rationale_extra, sensor.action
-            return normalized, out_sources, new_conf, rationale_extra, sensor.action
+                return HOLD, out_sources, new_conf, rationale_extra, sensor.action, shadow_record
+            return normalized, out_sources, new_conf, rationale_extra, sensor.action, shadow_record
 
         # Mode-aware size + hold_override (sensor-entry-guard M1).
         # This ticket is not the venue-gate planned_usdt above.
@@ -419,7 +420,7 @@ class DecisionEngine:
                 tech=normalized,
                 spike=spike,
             )
-            return normalized, sources, confidence, "sensor off in DEFENSIVE", ""
+            return normalized, sources, confidence, "sensor off in DEFENSIVE", "", shadow_record
 
         action, block_reason = apply_sensor_hold_policy(
             tech_normalized=normalized,
@@ -455,7 +456,7 @@ class DecisionEngine:
                 spike=spike,
                 would_usdt=would_usdt,
             )
-            return normalized, sources, confidence, block_reason, ""
+            return normalized, sources, confidence, block_reason, "", shadow_record
 
         try:
             base = float(get_bot_config().max_usdt_per_trade or 500)
@@ -488,10 +489,10 @@ class DecisionEngine:
             ).strip(" |")
 
         if normalized == HOLD or is_buy(normalized):
-            return BUY, out_sources, new_conf, rationale_extra, ""
+            return BUY, out_sources, new_conf, rationale_extra, "", shadow_record
         if is_buy(normalized) and sensor.action == BUY_STRONG:
-            return BUY, out_sources, new_conf, rationale_extra, ""
-        return normalized, out_sources, new_conf, rationale_extra, ""
+            return BUY, out_sources, new_conf, rationale_extra, "", shadow_record
+        return normalized, out_sources, new_conf, rationale_extra, "", shadow_record
 
     def _build_social_context_for_regime(self, symbol: str, x_signals, cmc_signals, lc_signals) -> dict:
         ctx = {}
@@ -1530,7 +1531,6 @@ class DecisionEngine:
         cmc_signals=None,
         lc_signals=None,
     ) -> SignalAnalysis:
-        self._pending_sensor_shadow = None
         coin = resolve_coin_config(coin)
         if not market.strategy_params:
             sim = _sim_book(market)
@@ -1730,6 +1730,7 @@ class DecisionEngine:
         sell_source = ""
         sell_policy_audit: dict = {}
         sensor_shadow = ""
+        shadow_record = None
         merge_flags: dict = {}  # per-evaluation; filled by _merge_sell (CS-F1-FLAG)
         if market.has_position:
             normalized, sources, confidence, structure_rationales, sell_source, sell_policy_audit = self._merge_sell(
@@ -1854,7 +1855,7 @@ class DecisionEngine:
                     sources = list(technical.sources)
             sensor_rationale = ""
             sensor_shadow = ""
-            normalized, sources, confidence, sensor_rationale, sensor_shadow = self._apply_entry_sensor_buy(
+            normalized, sources, confidence, sensor_rationale, sensor_shadow, shadow_record = self._apply_entry_sensor_buy(
                 normalized,
                 sources,
                 confidence,
@@ -2116,9 +2117,23 @@ class DecisionEngine:
         except (TypeError, ValueError):
             analysis.exposure_multiplier = None
 
-        pending = getattr(self, "_pending_sensor_shadow", None)
-        if isinstance(pending, dict) and pending:
-            analysis.sensor_shadow = pending
+        if isinstance(shadow_record, dict):
+            try:
+                from services.entry_sensor_shadow import attach_final_shadow
+
+                analysis.sensor_shadow = attach_final_shadow(
+                    shadow_record,
+                    symbol=str(coin.get("symbol") or ""),
+                    tenant_id=None,
+                    final_action=str(analysis.action or "HOLD"),
+                    cfg=self._entry_sensor_cfg(),
+                    publish=_sim_book(market) is None,
+                )
+            except Exception as exc:
+                log(
+                    f"entry_sensor_15m shadow record failed {coin.get('symbol')}: {exc}",
+                    "WARNING",
+                )
 
         return analysis
 

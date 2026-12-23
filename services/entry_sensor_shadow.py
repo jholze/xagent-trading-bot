@@ -1,17 +1,21 @@
 """Observe-only shadow rows for entry_sensor_15m filter variants.
 
 The live decision is computed first. This module writes a record and never
-places an order. Records go to logs/entry_sensor_shadow_variants.jsonl
-(the same append_jsonl path as the other observe logs) and, when an order
-is stamped, onto entry_lineage.sensor_shadow.
+places an order. Hold rows and sensor-triggered rows use separate JSONL
+files so hold volume cannot rotate the triggered rows away. A placed order
+keeps the same snapshot on entry_lineage.sensor_shadow, which is the
+durable join for the report. The Mongo mirror is obs_entry_sensor_shadow_variants.
 """
 
 from __future__ import annotations
 
+import contextvars
+import inspect
 import json
 import os
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
@@ -20,19 +24,90 @@ from logger import log
 
 _UNDER_TEST_ENV = "ENTRY_SENSOR_SHADOW_UNDER_TEST"
 LOG_FILENAME = "entry_sensor_shadow_variants.jsonl"
+BUY_LOG_FILENAME = "entry_sensor_shadow_variants_buy.jsonl"
 OBS_COLLECTION = "obs_entry_sensor_shadow_variants"
 
 _skip_logged_at: dict[tuple[str, str], float] = {}
+_hold_signatures: dict[tuple[str, str, str], str] = {}
+_rotate_warned = False
+_publish_enabled: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "entry_sensor_shadow_publish",
+    default=True,
+)
+
+# Ledger states that are not a filled buy. Missing status counts as filled
+# because the paper export used by the report is the filled-order file.
+_UNFILLED_BUY_STATES = frozenset({
+    "canceled",
+    "cancelled",
+    "rejected",
+    "expired",
+    "open",
+    "pending",
+    "new",
+    "queued",
+})
 
 
 def reset_for_tests() -> None:
+    global _rotate_warned
     _skip_logged_at.clear()
+    _hold_signatures.clear()
+    _rotate_warned = False
 
 
-def shadow_log_path() -> str:
+def shadow_log_path(filename: str | None = None) -> str:
     from logger import LOG_DIR
 
-    return os.path.join(LOG_DIR, LOG_FILENAME)
+    name = os.path.basename(str(filename or LOG_FILENAME))
+    if not name or name in {".", ".."}:
+        name = LOG_FILENAME
+    return os.path.join(LOG_DIR, name)
+
+
+@contextmanager
+def pause_shadow_publish():
+    """Suppress JSONL and Mongo writes. In-memory records are unchanged."""
+    token = _publish_enabled.set(False)
+    try:
+        yield
+    finally:
+        _publish_enabled.reset(token)
+
+
+def _caller_is_backtest() -> bool:
+    """True when a backtest frame is on the stack. Those runs must not write."""
+    frame = inspect.currentframe()
+    depth = 0
+    try:
+        while frame is not None and depth < 25:
+            filename = (frame.f_code.co_filename or "").replace("\\", "/").lower()
+            if "backtest" in filename:
+                return True
+            frame = frame.f_back
+            depth += 1
+    finally:
+        del frame
+    return False
+
+
+def _shadow_block(cfg: dict | None) -> dict | None:
+    if not isinstance(cfg, dict):
+        return None
+    block = cfg.get("shadow_variants")
+    if not isinstance(block, dict):
+        return None
+    return block
+
+
+def _log_filename(cfg: dict | None, *, triggered: bool) -> str:
+    block = _shadow_block(cfg) or {}
+    key = "buy_log" if triggered else "hold_log"
+    fallback = BUY_LOG_FILENAME if triggered else LOG_FILENAME
+    name = os.path.basename(str(block.get(key) or fallback))
+    if not name or name in {".", ".."}:
+        return fallback
+    return name
 
 
 def _write_allowed() -> bool:
@@ -73,28 +148,85 @@ def metrics_snapshot(metrics: dict | None, rsi_4h: float | None) -> dict:
         "close": _finite(src.get("close")),
         "candle_open": str(candle_open) if candle_open else None,
         "candle_still_open": None if still is None else bool(still),
+        "metrics_at": str(src.get("metrics_at")) if src.get("metrics_at") else None,
     }
 
 
 def _rotate_limits(cfg: dict | None) -> tuple[int, int] | None:
-    block = (cfg or {}).get("shadow_variants") if isinstance(cfg, dict) else None
-    if not isinstance(block, dict):
+    global _rotate_warned
+    block = _shadow_block(cfg)
+    if block is None:
         return None
     try:
-        max_bytes = int(block.get("max_bytes"))
-        keep = int(block.get("keep_lines"))
-    except (TypeError, ValueError):
+        max_bytes = int(block["max_bytes"])
+        keep = int(block["keep_lines"])
+    except (KeyError, TypeError, ValueError):
+        if not _rotate_warned:
+            _rotate_warned = True
+            log(
+                "entry_sensor_15m shadow rotation limits missing or invalid; rotation skipped",
+                "WARNING",
+            )
         return None
     if max_bytes <= 0 or keep <= 0:
+        if not _rotate_warned:
+            _rotate_warned = True
+            log(
+                "entry_sensor_15m shadow rotation limits missing or invalid; rotation skipped",
+                "WARNING",
+            )
         return None
     return max_bytes, keep
+
+
+def _hold_signature(record: dict) -> str:
+    parts = []
+    for row in record.get("variants") or []:
+        if not isinstance(row, dict):
+            continue
+        parts.append(
+            f"{row.get('name')}|{row.get('gate')}|{bool(row.get('would_block'))}"
+        )
+    reason = str(record.get("real_reason") or "")
+    return f"{reason}#{','.join(parts)}"
+
+
+def _hold_is_new(record: dict, cfg: dict | None) -> bool:
+    """Prefilter and gate holds: one row per tenant, symbol, and candle.
+
+    A later row is written when the failing gate or reason changes.
+    ``dedupe_holds`` must be the JSON boolean true. Sensor-triggered rows
+    are not deduped here; they go to the buy file.
+    """
+    if record.get("sensor_triggered"):
+        return True
+    block = _shadow_block(cfg)
+    if block is None or block.get("dedupe_holds") is not True:
+        return True
+    metrics = record.get("metrics") if isinstance(record.get("metrics"), dict) else {}
+    candle = str(metrics.get("candle_open") or "")
+    key = (
+        str(record.get("tenant_id") or ""),
+        str(record.get("symbol") or ""),
+        candle,
+    )
+    signature = _hold_signature(record)
+    if _hold_signatures.get(key) == signature:
+        return False
+    _hold_signatures[key] = signature
+    return True
 
 
 def write_shadow_record(record: dict, cfg: dict | None) -> None:
     """Append one JSONL row and mirror it. Never raises into the caller."""
     if not isinstance(record, dict) or not _write_allowed():
         return
-    path = shadow_log_path()
+    if not _publish_enabled.get() or _caller_is_backtest():
+        return
+    triggered = bool(record.get("sensor_triggered"))
+    if not _hold_is_new(record, cfg):
+        return
+    path = shadow_log_path(_log_filename(cfg, triggered=triggered))
     try:
         from services.observability_store import append_jsonl, maybe_rotate_jsonl
 
@@ -125,8 +257,15 @@ def build_shadow_record(
     triggered: bool,
     tenant_id: str | None = None,
     variants: tuple | list | None = None,
+    shadow_only: bool = False,
+    final_action: str | None = None,
 ) -> dict | None:
-    """One record, or None when the kill switch is off or the gates were not run."""
+    """One record, or None when the kill switch is off or the gates were not run.
+
+    ``sensor_triggered`` is the sensor gate result. ``final_action`` is the
+    engine action when it is already known. A missing final action is not
+    stored as BUY.
+    """
     from strategies.entry_sensor_15m import configured_shadow_variants, shadow_variant_rows
 
     if not configured_shadow_variants(cfg):
@@ -136,13 +275,19 @@ def build_shadow_record(
     )
     if not rows:
         return None
+    final = str(final_action) if final_action else None
+    if final is None and not triggered:
+        final = "HOLD"
     return {
         "kind": "entry_sensor_15m_shadow",
         "record_id": uuid.uuid4().hex,
         "timestamp": _utc_now(),
         "tenant_id": resolve_tenant_id(tenant_id),
         "symbol": str(symbol or ""),
-        "real_decision": "BUY" if triggered else "HOLD",
+        "sensor_triggered": bool(triggered),
+        "shadow_only": bool(shadow_only),
+        "final_action": final,
+        "real_decision": final,
         "real_action": str(real_action or "HOLD"),
         "real_reason": str(real_reason or ""),
         "rsi_checked": bool(include_rsi),
@@ -158,7 +303,7 @@ def publish_shadow_record(record: dict | None, cfg: dict | None) -> dict | None:
     return record
 
 
-def publish_from_result(
+def record_from_sensor(
     *,
     symbol: str,
     metrics: dict | None,
@@ -166,12 +311,13 @@ def publish_from_result(
     rsi_4h: float | None,
     sensor: Any,
     tenant_id: str | None = None,
+    final_action: str | None = None,
 ) -> dict | None:
-    """Record a full evaluate() that reached the gates. None when it did not."""
+    """Build a record for a full evaluate() that reached the gates. Does not write."""
     if sensor is None or not getattr(sensor, "reached_gates", False):
         return None
     try:
-        record = build_shadow_record(
+        return build_shadow_record(
             symbol=symbol,
             metrics=metrics,
             cfg=cfg,
@@ -182,11 +328,82 @@ def publish_from_result(
             triggered=bool(getattr(sensor, "triggered", False)),
             tenant_id=tenant_id,
             variants=tuple(getattr(sensor, "shadow_variants", ()) or ()),
+            shadow_only=bool(getattr(sensor, "shadow_only", False)),
+            final_action=final_action,
         )
     except Exception as exc:
         log(f"entry_sensor_15m shadow record failed {symbol}: {exc}", "WARNING")
         return None
+
+
+def publish_from_result(
+    *,
+    symbol: str,
+    metrics: dict | None,
+    cfg: dict,
+    rsi_4h: float | None,
+    sensor: Any,
+    tenant_id: str | None = None,
+    final_action: str | None = None,
+) -> dict | None:
+    """Record a full evaluate() that reached the gates. None when it did not.
+
+    Callers that do not place an order pass ``final_action="HOLD"``. The
+    engine stamps the real final action later and publishes once.
+    """
+    record = record_from_sensor(
+        symbol=symbol,
+        metrics=metrics,
+        cfg=cfg,
+        rsi_4h=rsi_4h,
+        sensor=sensor,
+        tenant_id=tenant_id,
+        final_action=final_action,
+    )
     return publish_shadow_record(record, cfg)
+
+
+def attach_final_shadow(
+    record: dict | None,
+    *,
+    symbol: str,
+    tenant_id: str | None,
+    final_action: str,
+    cfg: dict | None,
+    publish: bool,
+) -> dict | None:
+    """Stamp the engine action and, when asked, write the row.
+
+    A record for another symbol or tenant is dropped. A write failure still
+    returns the stamped record so the order can keep it. Never raises.
+    """
+    if not isinstance(record, dict):
+        return None
+    try:
+        if str(record.get("symbol") or "") != str(symbol or ""):
+            return None
+        want = resolve_tenant_id(tenant_id)
+        have = str(record.get("tenant_id") or "")
+        if not have or have != str(want or ""):
+            return None
+        stamped = dict(record)
+        action = str(final_action or "HOLD")
+        stamped["final_action"] = action
+        stamped["real_decision"] = action
+        if publish:
+            publish_shadow_record(stamped, cfg)
+        return stamped
+    except Exception as exc:
+        log(f"entry_sensor_15m shadow attach failed {symbol}: {exc}", "WARNING")
+        try:
+            fallback = dict(record)
+            action = str(final_action or "HOLD")
+            fallback["final_action"] = action
+            fallback["real_decision"] = action
+            return fallback
+        except Exception as inner:
+            log(f"entry_sensor_15m shadow attach fallback failed {symbol}: {inner}", "WARNING")
+            return None
 
 
 def note_prefilter_hold(
@@ -211,6 +428,8 @@ def note_prefilter_hold(
             real_reason=reason,
             triggered=False,
             tenant_id=tenant_id,
+            shadow_only=str((cfg or {}).get("mode", "shadow")).strip().lower() != "active",
+            final_action="HOLD",
         )
     except Exception as exc:
         log(f"entry_sensor_15m shadow prefilter failed {symbol}: {exc}", "WARNING")
@@ -322,26 +541,59 @@ def _open_mtm(lot: dict) -> float | None:
     return (price - entry) * amount
 
 
-def outcome_for_record(record: dict, orders: list[dict], lots: list[dict]) -> dict:
-    """Realised exit pnl plus open MTM for the fill this record was stamped on."""
+def _lot_entry_order_id(lot: dict) -> str:
+    lineage = lot.get("entry_lineage") if isinstance(lot.get("entry_lineage"), dict) else {}
+    return str(lineage.get("entry_order_id") or lot.get("entry_order_id") or "")
+
+
+def _lot_matches(lot: dict, order_id: str, record_id: str) -> bool:
+    if order_id and _lot_entry_order_id(lot) == order_id:
+        return True
+    return bool(record_id) and _record_id(lot) == record_id
+
+
+def _is_filled_buy(order: dict) -> bool:
+    side = str(order.get("side") or order.get("type") or "").lower()
+    if side not in {"buy", ""}:
+        return False
+    status = str(order.get("status") or order.get("state") or "").strip().lower()
+    if status in _UNFILLED_BUY_STATES:
+        return False
+    return True
+
+
+def _filled_buy_for_record(record: dict, orders: list[dict]) -> dict | None:
     wanted = str(record.get("record_id") or "")
-    buy = None
+    if not wanted:
+        return None
     for order in orders:
-        side = str(order.get("side") or order.get("type") or "").lower()
-        if side not in {"buy", ""}:
+        if not _is_filled_buy(order):
             continue
-        if _record_id(order) == wanted and wanted:
-            buy = order
-            break
+        if _record_id(order) == wanted:
+            return order
+    return None
+
+
+def outcome_for_record(record: dict, orders: list[dict], lots: list[dict]) -> dict:
+    """Realised exit pnl plus open MTM for the filled buy this record was stamped on.
+
+    The lot is joined by ``entry_lineage.entry_order_id`` and, when that is
+    absent, by ``sensor_shadow.record_id``. An open lot with no price is
+    counted and does not invent a mark.
+    """
+    empty = {
+        "matched": False,
+        "order_id": None,
+        "realised_pnl": None,
+        "open_mtm": None,
+        "open_unpriced": 0,
+        "outcome": None,
+    }
+    buy = _filled_buy_for_record(record, orders)
     if buy is None:
-        return {
-            "matched": False,
-            "order_id": None,
-            "realised_pnl": None,
-            "open_mtm": None,
-            "outcome": None,
-        }
-    order_id = str(buy.get("id") or "")
+        return empty
+    order_id = str(buy.get("id") or buy.get("order_id") or "")
+    wanted = str(record.get("record_id") or "")
     realised = 0.0
     saw_exit = False
     for order in orders:
@@ -354,10 +606,18 @@ def outcome_for_record(record: dict, orders: list[dict], lots: list[dict]) -> di
         realised += part
         saw_exit = True
     open_mtm = None
+    open_unpriced = 0
     for lot in lots:
-        if _record_id(lot) == wanted:
-            open_mtm = _open_mtm(lot)
-            break
+        if not _lot_matches(lot, order_id, wanted):
+            continue
+        amount = _finite(lot.get("amount"))
+        if amount is None or amount <= 0:
+            continue
+        marked = _open_mtm(lot)
+        if marked is None:
+            open_unpriced += 1
+            continue
+        open_mtm = marked if open_mtm is None else open_mtm + marked
     parts = []
     if saw_exit:
         parts.append(realised)
@@ -368,25 +628,108 @@ def outcome_for_record(record: dict, orders: list[dict], lots: list[dict]) -> di
         "order_id": order_id or None,
         "realised_pnl": realised if saw_exit else None,
         "open_mtm": open_mtm,
+        "open_unpriced": open_unpriced,
         "outcome": sum(parts) if parts else None,
     }
 
 
+def shadow_from_order(order: dict) -> dict | None:
+    """The durable snapshot stored on a filled order, if it has one."""
+    if not isinstance(order, dict):
+        return None
+    shadow = order.get("sensor_shadow") if isinstance(order.get("sensor_shadow"), dict) else None
+    if not shadow:
+        lineage = order.get("entry_lineage") if isinstance(order.get("entry_lineage"), dict) else {}
+        raw = lineage.get("sensor_shadow")
+        shadow = raw if isinstance(raw, dict) else None
+    if not shadow or not str(shadow.get("record_id") or ""):
+        return None
+    row = dict(shadow)
+    row.setdefault("record_id", shadow.get("record_id"))
+    return row
+
+
+def records_from_orders(orders: list[dict]) -> list[dict]:
+    rows = []
+    seen: set[str] = set()
+    for order in orders:
+        if not _is_filled_buy(order):
+            continue
+        row = shadow_from_order(order)
+        if row is None:
+            continue
+        record_id = str(row.get("record_id") or "")
+        if record_id in seen:
+            continue
+        seen.add(record_id)
+        rows.append(row)
+    return rows
+
+
+def merge_records(primary: list[dict], durable: list[dict]) -> list[dict]:
+    """One row per record id. The durable order snapshot overwrites the JSONL copy."""
+    ordered: list[dict] = []
+    index: dict[str, dict] = {}
+    for row in primary:
+        if not isinstance(row, dict):
+            continue
+        record_id = str(row.get("record_id") or "")
+        if not record_id:
+            ordered.append(dict(row))
+            continue
+        if record_id in index:
+            continue
+        copy = dict(row)
+        index[record_id] = copy
+        ordered.append(copy)
+    for row in durable:
+        if not isinstance(row, dict):
+            continue
+        record_id = str(row.get("record_id") or "")
+        if not record_id:
+            continue
+        if record_id in index:
+            index[record_id].update(row)
+            continue
+        copy = dict(row)
+        index[record_id] = copy
+        ordered.append(copy)
+    return ordered
+
+
 def build_report(records: list[dict], orders: list[dict], lots: list[dict] | None = None) -> dict:
-    """Per variant: buys the variant would have blocked, and their actual outcome."""
+    """Per variant: filled buys the variant would have blocked, and their outcome.
+
+    A real buy is a row matched to a filled order. Sensor-triggered rows with
+    no fill are ``unmatched``. Open lots without a price are counted once per
+    order and are not given a mark.
+    """
     lots = lots or []
+    durable = records_from_orders(orders)
+    records = merge_records(list(records or []), durable)
     names: list[str] = []
     for record in records:
         for variant in record.get("variants") or []:
             if isinstance(variant, dict) and variant.get("name") and variant["name"] not in names:
                 names.append(str(variant["name"]))
+    seen_orders: set[str] = set()
+    open_lots_without_price = 0
+    for record in records:
+        outcome = outcome_for_record(record, orders, lots)
+        if not outcome["matched"]:
+            continue
+        order_id = str(outcome.get("order_id") or "")
+        if order_id and order_id in seen_orders:
+            continue
+        if order_id:
+            seen_orders.add(order_id)
+        open_lots_without_price += int(outcome.get("open_unpriced") or 0)
     variants: dict[str, dict] = {}
     for name in names:
         blocked = []
         real_buys = 0
+        unmatched = 0
         for record in records:
-            if str(record.get("real_decision") or "") != "BUY":
-                continue
             row = next(
                 (
                     item for item in (record.get("variants") or [])
@@ -396,10 +739,20 @@ def build_report(records: list[dict], orders: list[dict], lots: list[dict] | Non
             )
             if row is None:
                 continue
-            real_buys += 1
+            outcome = outcome_for_record(record, orders, lots)
+            if outcome["matched"]:
+                real_buys += 1
+            elif (
+                record.get("sensor_triggered") is True
+                or str(record.get("final_action") or "") == "BUY"
+                or str(record.get("real_decision") or "") == "BUY"
+            ):
+                unmatched += 1
+                continue
+            else:
+                continue
             if not row.get("would_block"):
                 continue
-            outcome = outcome_for_record(record, orders, lots)
             blocked.append({
                 "record_id": record.get("record_id"),
                 "symbol": record.get("symbol"),
@@ -413,6 +766,7 @@ def build_report(records: list[dict], orders: list[dict], lots: list[dict] | Non
         outcome_vals = [row["outcome"] for row in blocked if row.get("outcome") is not None]
         variants[name] = {
             "real_buys": real_buys,
+            "unmatched": unmatched,
             "would_block": len(blocked),
             "blocked_realised_pnl": sum(realised_vals) if realised_vals else None,
             "blocked_open_mtm": sum(mtm_vals) if mtm_vals else None,
@@ -421,5 +775,6 @@ def build_report(records: list[dict], orders: list[dict], lots: list[dict] | Non
         }
     return {
         "records": len(records),
+        "open_lots_without_price": open_lots_without_price,
         "variants": variants,
     }

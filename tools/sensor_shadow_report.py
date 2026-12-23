@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Join entry_sensor_15m shadow rows to paper fills.
 
-Reads the observe JSONL and the bot's filled orders (and optional lots).
-For each named variant, reports real buys the variant would have blocked
-and the realised exit pnl plus open mark-to-market of those fills.
-A real HOLD is not treated as a trade the variant blocked.
+The durable source is ``entry_lineage.sensor_shadow`` on filled orders.
+``--records`` is the short JSONL copy (hold file, buy file, or both).
+``--obs`` is an export of ``obs_entry_sensor_shadow_variants`` (a JSON list
+or JSONL). Order snapshots overwrite JSONL rows that share a record id.
+
+A real buy is a row matched to a filled order. Sensor-triggered rows with
+no fill are reported as unmatched. Open lots without a price are counted.
 """
 
 from __future__ import annotations
@@ -26,18 +29,47 @@ def load_payload(path: str) -> object:
         return json.load(handle)
 
 
+def load_obs_export(path: str) -> list[dict]:
+    """A JSON list, a ``{"records": [...]}`` object, or JSONL."""
+    text = Path(path).read_text(encoding="utf-8").strip()
+    if not text:
+        return []
+    if text[0] in "[{":
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            payload = None
+        if isinstance(payload, list):
+            return [row for row in payload if isinstance(row, dict)]
+        if isinstance(payload, dict):
+            raw = payload.get("records") or payload.get("docs") or payload.get("rows")
+            if isinstance(raw, list):
+                return [row for row in raw if isinstance(row, dict)]
+    return load_jsonl(path)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--records", required=True, help="shadow JSONL path")
+    parser.add_argument(
+        "--records",
+        action="append",
+        default=[],
+        help="shadow JSONL path; repeat for the hold file and the buy file",
+    )
     parser.add_argument("--orders", required=True, help="filled orders JSON")
     parser.add_argument("--lots", help="optional lots JSON")
-    args = parser.parse_args(argv)
-    lots = load_lots(load_payload(args.lots)) if args.lots else []
-    report = build_report(
-        load_jsonl(args.records),
-        load_orders(load_payload(args.orders)),
-        lots,
+    parser.add_argument(
+        "--obs",
+        help="export of obs_entry_sensor_shadow_variants (JSON list or JSONL)",
     )
+    args = parser.parse_args(argv)
+    rows: list[dict] = []
+    for path in args.records:
+        rows.extend(load_jsonl(path))
+    if args.obs:
+        rows.extend(load_obs_export(args.obs))
+    lots = load_lots(load_payload(args.lots)) if args.lots else []
+    report = build_report(rows, load_orders(load_payload(args.orders)), lots)
     json.dump(report, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0

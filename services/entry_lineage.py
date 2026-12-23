@@ -142,10 +142,13 @@ def clean_sensor_shadow(raw: Any) -> dict | None:
     still = metrics_in.get("candle_still_open")
     metrics["candle_open"] = _text(metrics_in.get("candle_open"))
     metrics["candle_still_open"] = None if still is None else bool(still)
+    metrics["metrics_at"] = _text(metrics_in.get("metrics_at"))
     record_id = _text(raw.get("record_id"))
     if not record_id and not variants_out:
         return None
     rsi_checked = raw.get("rsi_checked")
+    triggered = raw.get("sensor_triggered")
+    shadow_only = raw.get("shadow_only")
     return {
         "record_id": record_id,
         "timestamp": _text(raw.get("timestamp")),
@@ -154,6 +157,9 @@ def clean_sensor_shadow(raw: Any) -> dict | None:
         "real_decision": _text(raw.get("real_decision")),
         "real_action": _text(raw.get("real_action")),
         "real_reason": _text(raw.get("real_reason")),
+        "sensor_triggered": None if triggered is None else bool(triggered),
+        "shadow_only": None if shadow_only is None else bool(shadow_only),
+        "final_action": _text(raw.get("final_action")),
         "rsi_checked": None if rsi_checked is None else bool(rsi_checked),
         "variants": variants_out,
         "metrics": metrics,
@@ -600,6 +606,9 @@ def lot_lineage_record(lineage: dict | None, *, order_id: str | None = None) -> 
             str(k): v for k, v in lineage["provenance"].items()
             if not any(part in str(k).lower() for part in _SECRET_PARTS)
         }
+    cleaned_shadow = clean_sensor_shadow(lineage.get("sensor_shadow"))
+    if cleaned_shadow:
+        record["sensor_shadow"] = cleaned_shadow
     if not record["missing"]:
         record["missing"] = _missing_map(record)
     return record

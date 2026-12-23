@@ -67,3 +67,45 @@ Before: no shadow rows, and a non-active sensor job returned HOLD with no
 log. After: the tests above, plus one local replay record in
 `docs/evidence/<pr>.md`. The trading fields in AC1 are the before/after
 metric. No backtest number is claimed. The variants are not applied to orders.
+
+## Rev 1 — measurement fixes (2026-12-23)
+
+Rev 0 stays. These criteria cover the observe path only. Trading fields
+stay the Rev 0 result.
+
+AC10. An open lot built by `lot_lineage_record` keeps `sensor_shadow`. The
+report also joins `entry_lineage.entry_order_id` to the buy id, so a lot
+without the snapshot still gets open mark-to-market. An open lot with no
+price is counted and is not given a mark.
+Test: `test_open_lot_mtm_comes_from_lot_lineage_record`.
+
+AC11. A hold row is written at most once per tenant, symbol, and candle
+while `dedupe_holds` is true, and again when the failing gate changes.
+Sensor-triggered rows go to `buy_log`. `max_bytes` stays within the 2 MB
+rotation tail. A missing rotation limit logs one WARNING.
+Test: `test_hold_dedupe_and_buy_file`, `test_missing_rotation_limits_warn_once`.
+
+AC12. `sensor_triggered` and `shadow_only` are separate from `final_action`.
+`final_action` is the engine action. A real buy is a row matched to a
+filled order. Unmatched triggered rows are counted apart. Backtests and
+`pause_shadow_publish` do not write.
+Test: `test_attach_requires_symbol_and_tenant_and_skips_backtest`,
+`test_report_cli_reads_order_snapshot_without_jsonl`.
+
+AC13. `candle_still_open` uses the frame's fetch time. `metrics_at` is that
+time in UTC. An unknown clock stores null. A timestamp that cannot be
+converted does not raise and does not invent a closed candle.
+Test: `test_candle_flag_uses_fetch_time_and_null_when_unknown`,
+`test_bad_candle_ts_does_not_raise`.
+
+AC14. Gate rationale text is pinned at each live boundary. An engine run
+with variants off, on, and a publisher that raises returns the same action,
+rationale, confidence, and size. A snapshot is attached only when the
+symbol and tenant match.
+Test: `test_gate_boundaries_pin_live_rationale`,
+`test_engine_decision_identical_with_shadow_off_on_and_raising`.
+
+AC15. A tenant turns variants off by setting `shadow_variants.enabled` to
+false. Omitting the block inherits it, because tenant config is deep-merged.
+Test: the settings reference states that. `test_committed_config_pins_a1_a2`
+pins the new keys.

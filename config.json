@@ -2026,8 +2026,11 @@
     },
     "shadow_variants": {
       "enabled": true,
-      "max_bytes": 8000000,
-      "keep_lines": 20000,
+      "max_bytes": 2000000,
+      "keep_lines": 2000,
+      "dedupe_holds": true,
+      "hold_log": "entry_sensor_shadow_variants.jsonl",
+      "buy_log": "entry_sensor_shadow_variants_buy.jsonl",
       "variants": [
         {
           "name": "A1",

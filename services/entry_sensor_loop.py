@@ -216,6 +216,7 @@ def _shadow_log(
             cfg=cfg,
             rsi_4h=rsi_4h,
             sensor=result,
+            final_action="HOLD",
         )
     except Exception as exc:
         log(f"entry_sensor_15m shadow record failed {symbol}: {exc}", "WARNING")
