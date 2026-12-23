@@ -3560,6 +3560,26 @@ class RiskManager:
         min_trade = float(self.config.risk_config.get("min_trade_usdt", 5.0))
         pol = self._evaluate_cash_policy()
         if pol is not None and pol.enabled:
+            # Adaptive reject. Numbers are evaluate_cash_policy for this call
+            # (risk/cash_policy.py). floor_pct_eff is
+            # clamp(floor_pct_base + regime_delta + drawdown_delta,
+            # floor_pct_min, floor_pct_max). regime_delta is
+            # regime_deploy_delta (DEPLOY), regime_harvest_delta (HARVEST),
+            # or 0 (STEADY). drawdown_delta is added only when equity
+            # drawdown >= risk.drawdown_throttle_pct. This call passes no
+            # recovery_floor_delta and no rotation_pressure, so both are 0.
+            # floor_abs = basis * floor_pct_eff / 100. floor_basis nav uses
+            # current equity. free is spendable_new or spendable_dca:
+            # a new buy keeps floor_abs + the DCA budget
+            # (max(dca_buffer_usdt, equity * dca_buffer_pct_equity / 100),
+            # times harvest_dca_buffer_mult in HARVEST). dca_floor_haircut 0
+            # lets that DCA budget use cash at the floor. The budget is
+            # granted again on every order from current cash
+            # (compute_dual_spendable, Phase 0 unblock). It is not reduced
+            # by earlier DCA fills, so successive DCA buys can spend cash
+            # through the floor down to zero. Only new buys are held above
+            # the floor. A later HARVEST quote can sit above cash that was
+            # spent under a lower DEPLOY floor. This check does not sell.
             free = float(pol.spendable_dca if is_dca else pol.spendable_new)
             if free >= min_trade:
                 return None
