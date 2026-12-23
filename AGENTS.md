@@ -145,20 +145,30 @@ No hardcoded coin names in strategy or risk code. Symbol and source rules live i
 
 - Run units with `./scripts/run_unit_tests.sh`. `--parallel` pins local Mongo and isolates ledgers per test.
 - Two suites at once need distinct `PYTEST_DB_SUFFIX` values (isolates the Mongo test DB and the Redis key prefix). xdist workers append `_gwN`. The same suffix from two worktrees shares `xagent_pytest` and makes results order-dependent.
-- Tests must not write `data/`. Ledger files are redirected per test (`isolate_demo_ledger_files`). A new test that touches another data file patches that path to `tmp_path`. Check: `touch marker; ./scripts/run_unit_tests.sh --parallel; find data -newer marker -type f`.
-- Unit tests cannot reach the network. Mock the fetcher (`tests/support/offline.py`).
+- `isolate_data_dir` redirects known paths only. A new test or module that touches another data file patches that path to `tmp_path`. Check: `touch marker; ./scripts/run_unit_tests.sh --parallel; find data -newer marker -type f`.
 
 ## Domain
 
 Review knowledge that used to live with people is in `docs/domain/`. Use the numbers written there. Values marked open or unknown are not decided; do not fill them in.
 
-## What this file replaces
+## Labels and background docs
 
-`CLAUDE.md` is now only a pointer to this file. The following instructions from older `CLAUDE.md` versions are **retired** (as of 2026-10-31) — do not follow them:
+Do not set Omnigent labels (`omnigent:ready`, `review:*`, `veto:*`). The Ready-to-Work label gate is retired, also where `docs/kanban-status.md` still describes it.
 
-- Claude plans and reviews; Grok (`grok-build`) writes the code (replaced by the model rule above).
-- Claude merges non-money-path pull requests to `staging` without asking, then closes tickets and checks the deploy.
-- Omnigent labels (`omnigent:ready`, `review:*`, `veto:*`) and a Ready-to-Work gate before coding. Do not set Omnigent labels.
-- `rebuild/*` as the integration branch, with `staging` only at the end of a phase.
+`README.md`, `docs/umbau/README.md` and `DOCUMENTATION.md` are background, not operating rules.
 
-Background, not operating rules: `README.md`, `docs/umbau/README.md`, and `DOCUMENTATION.md` are project background. The spec-folder shape is `docs/requirements-engineering-guide.md` (section 1a is aligned with this file; the Kay / Lena / Viktor / Omnigent chain in older copies of that section is retired). Domain thresholds and review gates are `docs/domain/`.
+## Rule table
+
+These rules also have an automated check. Every other rule in this file is equally binding; a missing row only means that this table names no check for it. Run `python3 scripts/ci/weed_ratchet.py` locally and in CI.
+
+The ratchet rows block new hits per file against `ci/weed_baseline.json`; existing hits remain, and scope exclusions are in the script.
+
+| Rule | Enforced by |
+|------|-------------|
+| No network in unit tests | `tests/conftest.py` `block_outbound_network` |
+| Known `data/` paths are redirected to `tmp_path` | `tests/conftest.py` `isolate_data_dir` |
+| Parse ledger timestamps with `core.time_utils.ledger_datetime_utc` | `scripts/ci/weed_ratchet.py` rule `iso-parse` |
+| Resolve tenants with `core.tenant_context.resolve_tenant_id`, never `or "default"` | `scripts/ci/weed_ratchet.py` rule `tenant-default` |
+| A broad `except` logs at WARNING or re-raises | `scripts/ci/weed_ratchet.py` rule `quiet-except` |
+| Money-path PRs carry `owner-approved` and evidence | `scripts/ci/review_gates.py` |
+| `slippage_percent`, `fee_rate` and `assumed_fee_pct` appear only in `core/costs.py` | `tests/test_costs_single_source.py` (runs in CI; locally pass the file explicitly) |
