@@ -6,6 +6,7 @@ Coder: Grok. Hindsight bank `coding-agent::trading_bot` at `http://127.0.0.1:888
 
 - `memory:756f0f85-cf10-46ba-a91a-fd09f27c7e10` — epic #89: cash is a Fusion buffer (DEPLOY / STEADY / HARVEST), not a static floor. Strong market lowers the floor. Weak market raises it. DCA spendable is separate.
 - `memory:6c03d3bb-aa6c-41e7-aa7f-3ddbaa2ec46e` — adaptive cash controller shipped as #90.
+- `memory:c6f49996-b697-4637-8acc-c28936245531` — `spendable_dca` stays separate from the new-entry floor so DCA remains possible when entries are blocked.
 - `memory:b102ee87-0713-4c4d-809d-9a75e667ef1c` — paper epoch `e20261104T095950Z`; default and henry start at 100,000 USDT.
 - `memory:7c9983ef-6bed-44c5-a65f-dca319e9ef73` — describes a static cash-floor reserve. That disagrees with committed `config.json` (`cash_policy.enabled` true, `mode` adaptive). Git and `config.json` win.
 
@@ -29,7 +30,7 @@ Mode (`resolve_cash_mode`), when `link_fusion_size_mult` is true (committed true
 
 `floor_abs` = basis × `floor_pct_eff` / 100. Committed `floor_basis` is `nav` (the equity just computed). `cash_floor_pct` / `cash_floor_basis` are the legacy static path and run only when `cash_policy.enabled` is false.
 
-DCA budget = max(`dca_buffer_usdt`, equity × `dca_buffer_pct_equity` / 100). In HARVEST that budget is multiplied by `harvest_dca_buffer_mult`. With `dca_floor_haircut` 0 the DCA budget may use cash at the floor. A new buy's spendable is max(0, cash − `floor_abs` − DCA budget).
+DCA budget target = max(`dca_buffer_usdt`, equity × `dca_buffer_pct_equity` / 100). In HARVEST that target is multiplied by `harvest_dca_buffer_mult`. With `dca_floor_haircut` 0, `compute_dual_spendable` sets the budget to `min(target, cash)` and does not subtract the floor. The docstring calls that the Phase 0 unblock. The budget is computed again on every order from current cash. Earlier DCA fills are not deducted, so successive DCA buys can spend cash through the floor down to zero. Only a new buy is held at `floor_abs` plus the budget: spendable_new = max(0, cash − `floor_abs` − budget).
 
 The adaptive reject prints that bucket, not `cash − floor`:
 
@@ -37,7 +38,7 @@ The adaptive reject prints that bucket, not `cash − floor`:
 
 `P` is `floor_pct_eff`. The same formula is commented on that message and in `docs/reference/settings-features-options.md`.
 
-Each `execute_order` evaluates again. Cash for simulated trading is replayed from filled (and partial) orders (`row_counts_for_replay`). An ACTIVE row does not reduce cash. `architecture.trade_intent_queue_enabled` is false, so auto orders are not queued ahead of that evaluate. The portfolio DCA plan is built from one cash read, then each buy calls `execute_order`, which evaluates again. No in-process batch approves several new buys against one cash snapshot and then fills them all.
+Each `execute_order` evaluates again and reads current cash (order replay in demo mode, otherwise the trade-history or exchange balance). In demo mode the replay uses filled and partial rows (`row_counts_for_replay`). An ACTIVE row does not reduce cash. `architecture.trade_intent_queue_enabled` is false, so auto orders are not queued ahead of that evaluate. The portfolio DCA plan is built from one cash read, then each buy calls `execute_order`, which evaluates again. No in-process batch approves several new buys against one cash snapshot and then fills them all.
 
 Committed `risk` values used above (not changed here): `cash_floor_pct` 12, `cash_floor_basis` `initial`, `cash_policy` enabled, mode `adaptive`, `floor_pct_base` 12, `floor_pct_min` 5, `floor_pct_max` 25, `floor_basis` `nav`, `regime_deploy_delta` −4, `regime_harvest_delta` 6, `drawdown_delta` 4, `size_mult_deploy` 0.80, `size_mult_harvest` 0.7, `dca_buffer_usdt` 800, `dca_buffer_pct_equity` 1.5, `dca_floor_haircut` 0, `harvest_dca_buffer_mult` 0.5, `drawdown_throttle_pct` 22.0, `min_trade_usdt` 100. `moderate_deploy._rollback` still says `cash_floor 12→18`. That string is a rollback hint, not the live floor.
 
@@ -64,26 +65,40 @@ Inputs from the brief: NAV 82,225.64, cash 8,245.43, quoted floor $14,795 / 18.0
 
 Brief: cash 29,788.14 (29.6%) on 04.11 to 9,489.61 (10.0%) on 05.11, then 9.5–15.3% through 19.11.
 
-10% of the implied NAV (9,489.61 / 0.10 = 94,896) sits next to the DEPLOY new-entry stop, not the HARVEST floor:
+`auswertungen/default_bt_2026-12-22/data/default_orders_filled.json` has 200 filled rows. The first stamp is 2026-11-04 16:09, after the paper epoch at 09:59, and the first rows are sells of lots bought earlier. The cash walk that matches the book is the signed `execution.usdt` of every filled row (buy subtracts, sell adds), anchored at the issue's 04.11 close of 29,788.14, applied to rows after that day. `replay_simulated_ledger` on this file does not match: it drops a sell when the buy is outside the export.
 
-- DEPLOY floor 8% of that NAV ≈ 7,592. Plus the 1.5% DCA budget (≈ 1,423, above the 800 USDT absolute buffer) the new-entry spendable hits 0 at about 9.5% cash.
-- STEADY stops new entries near 12% + 1.5% = 13.5% cash.
-- HARVEST stops new entries near 18% + 0.75% = 18.75% cash.
+| checkpoint | replayed cash | rounds to | independent figure |
+| --- | --- | --- | --- |
+| end of 05.11 (ARB buy 13:45) | 9489.6094041637 | 9,489.61 | 9,489.61 (issue) |
+| 19.11, before the 19:53 sell | 8245.4311421374 | 8,245.43 | 8,245.43 (issue) |
+| 22.12 last fill | 20291.3310781715 | 20,291.33 | 20,291.33 (`default_nav.json` cash) |
 
-Cash that settled near 9.5–10% and then only quoted 18% once mode was HARVEST matches spending under DEPLOY, then a higher floor that blocks new buys and does not sell. A new-entry path that spent through an 18% floor would have stopped near 19% cash.
+The export has no fill on 19.11 before 19:53, so the 13:18 quote window sits on that same 8,245.43. The file has 15 buys on 05.11 and zero DCA rows (sources `auto`, `cmc`, `entry_sensor_15m`, `exit_ws`, `gainer_relvol`, `lc`; signals `BUY`, `GAINER_RELVOL`, `SELL_FULL`, `SELL_STOP_FULL`, `SELL_STOP_PARTIAL`).
 
-`auswertungen/default_bt_2026-12-22/data/default_orders_filled.json` has 200 filled rows (15 buys on 05.11). Replaying them from 100,000 USDT ends 05.11 near 77,333, not 9,489.61. The export is not the full book. Fusion `size_mult` on each 05.11 fill is not on the order risk snapshot (`approved`, `approved_usdt`, `size_multiplier` only). Fill-by-fill proof of the then-effective mode is **unbelegt**.
+The issue's 10% figure means that cash is 10% of NAV, so NAV = 9,489.6094041637 / 0.10 = 94,896.094041637. At that NAV, drawdown off:
 
-The code path that does run: one evaluate caps a new buy at `spendable_new`. After that fill, cash equals `floor_abs` + the DCA budget, which is at or above the floor, and the next new buy is rejected. Test: `test_each_call_reads_current_cash_and_one_fill_stays_above_floor`. No buy path was found that approves a new ticket from a shared stale cash snapshot. No code fix.
+- DEPLOY new-entry stop (8% floor + 1.5% DCA budget) = 9,015.1289339555. Cash 9,489.61 is above it.
+- STEADY stop (12% + 1.5%) = 12,810.9726956210. The last two 05.11 buys finish below it (BCH leaves 10,489.6094041637, ARB leaves 9,489.6094041637).
+- HARVEST stop (18% + 0.75%) = 17,793.0176328069. Those same two buys finish below it.
+
+So the 05.11 close is above the DEPLOY new-entry stop and below the STEADY and HARVEST stops at the NAV implied by the issue's 10% figure. Later small buys land on a 9.5% DEPLOY reserve of an implied NAV the order row does not store: DOT on 06.11 leaves 9,023.1394041637 (that cash / 0.095 = 94,980.4147806702) and NVDAX on 14.11 leaves 8,194.6856692577 ( / 0.095 = 86,259.8491500807). Fusion `size_mult` on each fill is still **unbelegt** (the risk snapshot has `approved`, `approved_usdt`, `size_multiplier` only). The cash path itself is the table above.
+
+`test_execute_order_rereads_ledger_cash_and_caps_last_new_buy` sends successive new buys through `TradingService.execute_order` and the order ledger. The last ticket is capped at the spendable read from cash after the earlier fills, and the next new buy is rejected. No buy path was found that approves a new ticket from a shared stale cash snapshot. No code fix.
+
+## DCA budget is per order
+
+With `dca_floor_haircut` 0 the DCA budget is granted again on every order. Successive DCA buys can take cash through the floor to zero. That is the existing Phase 0 unblock in the `compute_dual_spendable` docstring, and `memory:c6f49996-b697-4637-8acc-c28936245531` keeps `spendable_dca` separate so DCA stays possible when new entries are blocked. The 05.11–22.12 export has zero DCA fills, so this path did not produce the reported cash level. This PR does not change it.
+
+Open product question for Jens: should a DCA buy be limited by a cumulative budget or a hard cash minimum, or does spending through the floor to zero on successive DCA orders stay the intended Phase 0 unblock?
 
 ## Bug
 
-No. About 10% cash is expected while DEPLOY is the mode (effective floor 8% of NAV, new entries exhausted once the 1.5% DCA budget is reserved). The 18% figure is the current HARVEST effective floor, not a floor the book broke.
+No. About 10% cash is expected while DEPLOY is the mode (effective floor 8% of NAV, new entries exhausted once the 1.5% DCA budget is reserved). The 18% figure is the current HARVEST effective floor, not a floor the book broke. The 05.11 export, anchored at the 04.11 close, ends at 9,489.61, above the DEPLOY new-entry stop at the NAV implied by that 10% cash.
 
 Knob, config only, not changed in this PR: raise `risk.cash_policy.floor_pct_base`, make `regime_deploy_delta` less negative, or raise `floor_pct_min`. That is Jens's tenant/config decision. `cash_floor_pct` 12 does nothing while `cash_policy.enabled` is true.
 
 ## Tests
 
-`tests/unit/test_cash_floor_adaptive.py` (5 tests) pins the adaptive reject to `evaluate_cash_policy` for HARVEST, DEPLOY, `block_buys`, and drawdown-on, using the committed `cash_policy` object. Legacy `tests/unit/test_cash_floor.py` still forces the static path and was not edited.
+`tests/unit/test_cash_floor_adaptive.py` (5 tests) pins the adaptive reject to `evaluate_cash_policy` for HARVEST, DEPLOY, `block_buys`, and drawdown-on, using the committed `cash_policy` object. `test_execute_order_rereads_ledger_cash_and_caps_last_new_buy` runs the cap through `TradingService.execute_order` and the order ledger. Legacy `tests/unit/test_cash_floor.py` still forces the static path and was not edited.
 
-`./scripts/run_unit_tests.sh --parallel -q`: 7749 passed, 2 skipped, 1 xfailed, 113 subtests, exit 0, 523s. Ruff 0.17.3 `E9,F821,F823` on `risk/risk_manager.py` and the new test file: pass.
+`./scripts/run_unit_tests.sh --parallel -q`: 7749 passed, 2 skipped, 1 xfailed, 113 subtests, exit 0, 344.45s. Ruff `E9,F821,F823` on the changed Python: pass (ruff 0.17.3).

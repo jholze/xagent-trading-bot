@@ -14,9 +14,14 @@ from pathlib import Path
 import pytest
 
 from core.config import BotConfig
-from data_manager import get_config
+from core.models import TradeOrder
+from core.simulated_trading import uses_order_ledger_cash
+from core.test_symbols import _PHANTOM_PREFIXES
+from data_manager import get_config, live_sim_initial_capital, resolve_sim_cash_balance
+from execution.gate_adapter import GateExecutionAdapter
 from risk.cash_policy import evaluate_cash_policy
 from risk.risk_manager import RiskManager
+from services.trading_service import TradingService
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -202,39 +207,124 @@ def test_drawdown_adds_delta_on_top_of_harvest():
     assert decision.message == _message(want, cash, is_dca=False)
 
 
-def test_each_call_reads_current_cash_and_one_fill_stays_above_floor():
-    """Sequential evaluates. The second call sees cash after the capped fill.
+def test_execute_order_rereads_ledger_cash_and_caps_last_new_buy(monkeypatch):
+    """Successive new buys through TradingService.execute_order.
 
-    One new buy capped at spendable_new leaves cash at floor + DCA budget.
-    The next new buy is rejected. A shared stale cash figure is not what
-    _cash_floor_blocked reads.
+    Cash is the order-ledger replay (``resolve_sim_cash_balance``). The
+    cap is ``RiskManager._spendable_usdt`` inside ``evaluate``. NAV,
+    fusion ``size_mult``, and drawdown are fixed inputs. ``_available_usdt``
+    and ``_spendable_usdt`` are not replaced.
     """
-    rm = _rm()
-    pol_cfg = _policy()
-    nav = 100000.0
-    size_mult = float(pol_cfg["size_mult_deploy"])
-    state = {"cash": 40000.0}
+    raw = copy.deepcopy(get_config())
+    disk = _disk_raw()
+    disk_risk = _disk_risk()
+    risk = raw.setdefault("risk", {})
+    risk["cash_policy"] = copy.deepcopy(disk_risk["cash_policy"])
+    risk["drawdown_throttle_pct"] = disk_risk.get("drawdown_throttle_pct")
+    risk["min_trade_usdt"] = disk_risk.get("min_trade_usdt")
+    # The unit suite shrinks the ticket. This path uses the committed one
+    # so the last fill is a remainder under that ticket, not another full one.
+    raw["max_usdt_per_trade"] = disk["max_usdt_per_trade"]
+    raw.setdefault("live", {})["max_usdt_per_trade"] = disk["live"]["max_usdt_per_trade"]
+    # Phantom symbols are not on the trade list. The cash path is the claim.
+    raw.setdefault("universe", {})["split_enabled"] = False
+    assert uses_order_ledger_cash(raw) is True
 
-    def _avail(*_a, **_k):
-        return float(state["cash"])
+    capital = float(live_sim_initial_capital(raw))
+    ticket = float(raw["max_usdt_per_trade"])
+    min_trade = float(risk["min_trade_usdt"])
+    size_mult = float(risk["cash_policy"]["size_mult_deploy"])
+    opening = evaluate_cash_policy(
+        cash_total=capital,
+        basis_for_floor=capital,
+        equity=capital,
+        size_mult=size_mult,
+        block_buys=False,
+        drawdown_active=False,
+        risk_config=risk,
+    )
+    assert opening.mode == "DEPLOY"
+    assert opening.spendable_new > ticket
+    n_full = int(opening.spendable_new // ticket)
+    remainder = opening.spendable_new - (n_full * ticket)
+    assert remainder + 1e-9 >= min_trade
+    assert n_full + 1 < int(raw["max_open_positions"])
+    assert n_full + 1 < int(raw["dry_run_defaults"]["max_daily_buys"])
 
-    rm._equity_for_sizing = lambda *a, **k: float(nav)
-    rm._available_usdt = _avail
-    rm._market_bias_for_cash = lambda *a, **k: {
-        "size_mult": size_mult,
-        "block_buys": False,
-    }
-    rm._equity_drawdown_pct = lambda *a, **k: 0.0
-    min_trade = float(rm.config.risk_config["min_trade_usdt"])
-    assert rm._cash_floor_blocked(is_dca=False) is None
-    first = rm._evaluate_cash_policy()
-    assert first.spendable_new >= min_trade
-    state["cash"] = float(state["cash"]) - float(first.spendable_new)
-    assert state["cash"] == pytest.approx(first.floor_abs + first.dca_buffer_target)
-    assert state["cash"] + 1e-6 >= first.floor_abs
-    second_block = rm._cash_floor_blocked(is_dca=False)
-    second = rm._evaluate_cash_policy()
-    assert second.spendable_new < min_trade
-    assert second_block is not None
-    assert second_block.code == "cash_floor"
-    assert second_block.message == _message(second, state["cash"], is_dca=False)
+    cfg = BotConfig(raw)
+    svc = TradingService(cfg)
+    monkeypatch.setattr(svc, "refresh", lambda: svc)
+    monkeypatch.setattr(
+        "services.market_policy_fusion.get_global_market_bias",
+        lambda *_a, **_k: {
+            "size_mult": size_mult,
+            "block_buys": False,
+            "degraded": False,
+        },
+    )
+    monkeypatch.setattr(svc.risk, "_equity_for_sizing", lambda *_a, **_k: capital)
+    monkeypatch.setattr(svc.risk, "_equity_drawdown_pct", lambda *_a, **_k: 0.0)
+
+    failed_before = GateExecutionAdapter._shadow_markets_failed
+    seq = {"n": 0}
+
+    def _place(usdt: float):
+        seq["n"] += 1
+        symbol = f"{_PHANTOM_PREFIXES[0]}{seq['n']}/USDT"
+        order = TradeOrder(
+            type="BUY",
+            symbol=symbol,
+            price=1.0,
+            amount=float(usdt),
+            usdt_amount=float(usdt),
+            signal="BUY",
+            source="manual",
+        )
+        return svc.execute_order(order, "4h", source="manual")
+
+    try:
+        for _ in range(n_full):
+            filled = _place(ticket)
+            assert filled.executed, getattr(filled, "message", filled)
+            assert filled.usdt_amount == pytest.approx(ticket, abs=0.02)
+
+        cash_now = float(resolve_sim_cash_balance(config=svc.config.raw))
+        now = evaluate_cash_policy(
+            cash_total=cash_now,
+            basis_for_floor=capital,
+            equity=capital,
+            size_mult=size_mult,
+            block_buys=False,
+            drawdown_active=False,
+            risk_config=svc.config.risk_config,
+        )
+        assert now.spendable_new < ticket
+        assert now.spendable_new + 1e-9 >= min_trade
+        assert now.spendable_new < opening.spendable_new - ticket
+
+        capped = _place(ticket)
+        assert capped.executed, getattr(capped, "message", capped)
+        assert capped.usdt_amount == pytest.approx(now.spendable_new, abs=0.02)
+        assert capped.usdt_amount < ticket - 0.01
+        cash_after = float(resolve_sim_cash_balance(config=svc.config.raw))
+        assert cash_after == pytest.approx(cash_now - float(capped.usdt_amount), abs=0.02)
+        assert cash_after + 1e-6 >= now.floor_abs
+
+        rejected = _place(ticket)
+        assert rejected.executed is False
+        assert rejected.code == "cash_floor"
+        cash_reject = float(resolve_sim_cash_balance(config=svc.config.raw))
+        assert cash_reject == pytest.approx(cash_after, abs=0.02)
+        fresh = evaluate_cash_policy(
+            cash_total=cash_reject,
+            basis_for_floor=capital,
+            equity=capital,
+            size_mult=size_mult,
+            block_buys=False,
+            drawdown_active=False,
+            risk_config=svc.config.risk_config,
+        )
+        assert fresh.spendable_new < min_trade
+        assert rejected.message == _message(fresh, cash_reject, is_dca=False)
+    finally:
+        GateExecutionAdapter._shadow_markets_failed = failed_before

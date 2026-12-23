@@ -67,12 +67,18 @@ Investigation only. `cash_policy` values, tenant overlays, and `risk.risk_off_ex
 
 About 10% cash is the DEPLOY outcome (base 12 + deploy delta −4 = 8% of NAV, plus the 1.5% DCA budget). A quoted 18.0% is HARVEST (12 + 6) with drawdown delta off. The check does not sell back up to that quote.
 
+The 200 filled rows in `auswertungen/default_bt_2026-12-22/data/default_orders_filled.json` reconcile to the cent when each row's `execution.usdt` is signed (buy subtracts, sell adds) and the walk starts at the issue's 04.11 close of 29,788.14. End of 05.11 is 9,489.61. Cash before the 19.11 19:53 sell is 8,245.43. The 22.12 last fill is 20,291.33, the same cash as `default_nav.json`. The file has zero DCA fills. At the NAV implied by the issue's 10% figure, the 05.11 close sits above the DEPLOY new-entry stop and below the STEADY and HARVEST stops. Fusion `size_mult` on each fill is still unbelegt.
+
+The DCA budget is granted again on every order (`compute_dual_spendable`, Phase 0 unblock, `dca_floor_haircut` 0). Successive DCA buys can spend cash through the floor to zero. Only new buys are held above the floor. Behaviour is unchanged. Whether a cumulative DCA cap is wanted is an open product question in `auswertungen/kltb25_cash_floor/report.md`.
+
 | metric | before | after |
 | --- | --- | --- |
 | Adaptive floor formula | `evaluate_cash_policy` only | same formula, commented on the adaptive reject |
 | `risk.cash_policy` / `cash_floor_pct` | committed staging values | unchanged |
-| New-buy cap | one evaluate caps at `spendable_new` and the next evaluate re-reads cash | unchanged; unit test pins it |
+| 05.11 cash vs the order export | replay from 100,000 USDT | anchored at 29,788.14; 9,489.61 to the cent |
+| DCA budget | one reserve that may use cash at the floor | same code; per order, not cumulative; export had zero DCA fills |
+| New-buy cap | one evaluate caps at `spendable_new` | unchanged; `execute_order` plus the order ledger pins the cap and the next reject |
 | Reject text | `Cash floor (MODE): free $… (new\|dca) (floor $… / P%, cash $…)` | same text |
 | `risk.risk_off_exposure_limit` | shadow, enabled false, tenants empty | unchanged |
-| Unit suite `./scripts/run_unit_tests.sh --parallel -q` | not re-run for this note | 7749 passed, 2 skipped, 1 xfailed (113 subtests) |
-| Ruff `E9,F821,F823` on changed Python | n/a | pass (ruff 0.17.3) |
+| Unit suite `./scripts/run_unit_tests.sh --parallel -q` | 7749 passed, 2 skipped, 1 xfailed (113 subtests) | 7749 passed, 2 skipped, 1 xfailed (113 subtests), exit 0, 344.45s |
+| Ruff `E9,F821,F823` on changed Python | pass (ruff 0.17.3) | pass (ruff 0.17.3) |

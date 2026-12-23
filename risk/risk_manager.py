@@ -3573,9 +3573,13 @@ class RiskManager:
             # a new buy keeps floor_abs + the DCA budget
             # (max(dca_buffer_usdt, equity * dca_buffer_pct_equity / 100),
             # times harvest_dca_buffer_mult in HARVEST). dca_floor_haircut 0
-            # lets that DCA budget use cash at the floor. A later HARVEST
-            # quote can sit above cash that was spent under a lower DEPLOY
-            # floor. This check does not sell.
+            # lets that DCA budget use cash at the floor. The budget is
+            # granted again on every order from current cash
+            # (compute_dual_spendable, Phase 0 unblock). It is not reduced
+            # by earlier DCA fills, so successive DCA buys can spend cash
+            # through the floor down to zero. Only new buys are held above
+            # the floor. A later HARVEST quote can sit above cash that was
+            # spent under a lower DEPLOY floor. This check does not sell.
             free = float(pol.spendable_dca if is_dca else pol.spendable_new)
             if free >= min_trade:
                 return None
