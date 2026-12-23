@@ -145,21 +145,30 @@ No hardcoded coin names in strategy or risk code. Symbol and source rules live i
 
 - Run units with `./scripts/run_unit_tests.sh`. `--parallel` pins local Mongo and isolates ledgers per test.
 - Two suites at once need distinct `PYTEST_DB_SUFFIX` values (isolates the Mongo test DB and the Redis key prefix). xdist workers append `_gwN`. The same suffix from two worktrees shares `xagent_pytest` and makes results order-dependent.
+- `isolate_data_dir` redirects known paths only. A new test or module that touches another data file patches that path to `tmp_path`. Check: `touch marker; ./scripts/run_unit_tests.sh --parallel; find data -newer marker -type f`.
 
 ## Domain
 
 Review knowledge that used to live with people is in `docs/domain/`. Use the numbers written there. Values marked open or unknown are not decided; do not fill them in.
 
+## Labels and background docs
+
+Do not set Omnigent labels (`omnigent:ready`, `review:*`, `veto:*`). The Ready-to-Work label gate is retired, also where `docs/kanban-status.md` still describes it.
+
+`README.md`, `docs/umbau/README.md` and `DOCUMENTATION.md` are background, not operating rules.
+
 ## Rule table
 
-Rules a check enforces. A rule with no row here is a judgment call. Run `python3 scripts/ci/weed_ratchet.py` locally and in CI.
+These rules also have an automated check. Every other rule in this file is equally binding; a missing row only means that this table names no check for it. Run `python3 scripts/ci/weed_ratchet.py` locally and in CI.
+
+The ratchet rows block new hits per file against `ci/weed_baseline.json`; existing hits remain, and scope exclusions are in the script.
 
 | Rule | Enforced by |
 |------|-------------|
 | No network in unit tests | `tests/conftest.py` `block_outbound_network` |
-| Tests do not write `data/` | `tests/conftest.py` `isolate_data_dir` |
+| Known `data/` paths are redirected to `tmp_path` | `tests/conftest.py` `isolate_data_dir` |
 | Parse ledger timestamps with `core.time_utils.ledger_datetime_utc` | `scripts/ci/weed_ratchet.py` rule `iso-parse` |
 | Resolve tenants with `core.tenant_context.resolve_tenant_id`, never `or "default"` | `scripts/ci/weed_ratchet.py` rule `tenant-default` |
 | A broad `except` logs at WARNING or re-raises | `scripts/ci/weed_ratchet.py` rule `quiet-except` |
 | Money-path PRs carry `owner-approved` and evidence | `scripts/ci/review_gates.py` |
-| Costs live only in `core/costs.py` | `tests/test_costs_single_source.py` |
+| `slippage_percent`, `fee_rate` and `assumed_fee_pct` appear only in `core/costs.py` | `tests/test_costs_single_source.py` (runs in CI; locally pass the file explicitly) |
