@@ -72,6 +72,8 @@ class SignalAnalysis:
     # True when shadow_action records an action this decision held.
     # False when the action executed (including executed sells).
     shadow_suppressed: bool = False
+    # Observe-only entry_sensor_15m variant snapshot. Trading does not read it.
+    sensor_shadow: dict | None = None
 
 
 class OrderStatus(str, Enum):
@@ -308,6 +310,7 @@ class TradeOrder:
     decision_size_after_mult: float | None = None
     decision_cap_applied: bool | None = None
     decision_context: dict | None = None
+    decision_sensor_shadow: dict | None = None
     prior_attempt_id: str = ""
 
     def __post_init__(self) -> None:

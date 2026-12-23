@@ -358,6 +358,18 @@ class DecisionEngine:
             memory_flags=memory_flags,
             memory_entry_bias=memory_entry_bias,
         )
+        try:
+            from services.entry_sensor_shadow import publish_from_result
+
+            self._pending_sensor_shadow = publish_from_result(
+                symbol=symbol,
+                metrics=metrics,
+                cfg=cfg,
+                rsi_4h=float(market.rsi),
+                sensor=sensor,
+            )
+        except Exception as exc:
+            log(f"entry_sensor_15m shadow record failed {symbol}: {exc}", "WARNING")
 
         if sensor is None or not sensor.triggered:
             return normalized, sources, confidence, "", ""
@@ -1518,6 +1530,7 @@ class DecisionEngine:
         cmc_signals=None,
         lc_signals=None,
     ) -> SignalAnalysis:
+        self._pending_sensor_shadow = None
         coin = resolve_coin_config(coin)
         if not market.strategy_params:
             sim = _sim_book(market)
@@ -2102,6 +2115,10 @@ class DecisionEngine:
             analysis.exposure_multiplier = float(em) if em is not None else None
         except (TypeError, ValueError):
             analysis.exposure_multiplier = None
+
+        pending = getattr(self, "_pending_sensor_shadow", None)
+        if isinstance(pending, dict) and pending:
+            analysis.sensor_shadow = pending
 
         return analysis
 

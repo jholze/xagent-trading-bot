@@ -47,6 +47,51 @@ def _funding_ttl_sec(config_raw: dict | None = None) -> float:
     return float(arch.get("funding_cache_ttl_sec", 300))
 
 
+def _candle_open_fields(df: pd.DataFrame, now) -> dict:
+    """Open time and still-open flag from the frame's own timestamps.
+
+    Bar width is the gap between the last two ``ts`` values. A timestamp at
+    or above 1e11 is treated as milliseconds. No width is invented.
+    """
+    if df is None or "ts" not in getattr(df, "columns", []):
+        return {}
+    try:
+        last = float(df["ts"].iloc[-1])
+    except (TypeError, ValueError):
+        return {}
+    if last != last:
+        return {}
+    scale = 0.001 if abs(last) >= 10**11 else 1.0
+    width = None
+    if len(df) >= 2:
+        try:
+            prev = float(df["ts"].iloc[-2])
+        except (TypeError, ValueError):
+            prev = None
+        if prev is not None and prev == prev:
+            delta = (last - prev) * scale
+            if delta > 0:
+                width = delta
+    from datetime import datetime, timezone
+
+    if now is None:
+        now = datetime.now(timezone.utc)
+    else:
+        try:
+            if now.tzinfo is None:
+                now = now.replace(tzinfo=timezone.utc)
+        except AttributeError:
+            return {}
+    open_dt = datetime.fromtimestamp(last * scale, tz=timezone.utc)
+    still = None
+    if width is not None:
+        still = (now - open_dt).total_seconds() < width
+    return {
+        "candle_open": open_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "candle_still_open": still,
+    }
+
+
 class MarketService:
     """Unified OHLCV and indicator access with multi-exchange fallback."""
 
@@ -375,6 +420,7 @@ class MarketService:
         *,
         ema_period: int = 9,
         vol_avg_period: int = 20,
+        now=None,
     ) -> dict | None:
         """Derive 15m volume/movement metrics from OHLCV (no network)."""
         if df is None or df.empty or len(df) < vol_avg_period + 2:
@@ -402,7 +448,7 @@ class MarketService:
         body_atr_ratio = body / atr_val if atr_val > 0 else 0.0
         swing_low_5 = float(df["low"].tail(5).min())
 
-        return {
+        out = {
             "volume_spike_ratio": float(volume_spike_ratio),
             "ema9": ema_cur,
             "ema_prev": ema_prev,
@@ -412,6 +458,10 @@ class MarketService:
             "swing_low_5": swing_low_5,
             "close": close_val,
         }
+        candle = _candle_open_fields(df, now)
+        if candle:
+            out.update(candle)
+        return out
 
     def fetch_15m_sensor_metrics(self, symbol: str, cfg: dict | None = None) -> dict | None:
         cfg = cfg or {}

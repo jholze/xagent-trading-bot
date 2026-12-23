@@ -143,6 +143,19 @@ def _maybe_seed_watches(cfg: dict, *, force: bool = False) -> int:
     return added
 
 
+def _note_prefilter_shadow(symbol: str, metrics: dict | None, cfg: dict) -> None:
+    """A prefilter miss never reaches evaluate(). Record the gates it did run."""
+    try:
+        from services.entry_sensor_shadow import note_prefilter_hold
+
+        note_prefilter_hold(symbol=symbol, metrics=metrics, cfg=cfg)
+    except Exception as exc:
+        log(
+            f"entry_sensor_15m shadow prefilter failed {symbol}: {exc}",
+            "WARNING",
+        )
+
+
 def _shadow_log(
     symbol: str,
     coin: dict,
@@ -194,6 +207,18 @@ def _shadow_log(
         )
     elif result.rationale:
         log(f"15m sensor shadow skip {symbol}: {result.rationale}", "INFO")
+    try:
+        from services.entry_sensor_shadow import publish_from_result
+
+        publish_from_result(
+            symbol=symbol,
+            metrics=metrics,
+            cfg=cfg,
+            rsi_4h=rsi_4h,
+            sensor=result,
+        )
+    except Exception as exc:
+        log(f"entry_sensor_15m shadow record failed {symbol}: {exc}", "WARNING")
 
 
 def _has_open_position(symbol: str, coin: dict) -> bool:
@@ -355,6 +380,7 @@ def _poll_once(orchestrator) -> None:
                 vol_avg_period=vol_avg_period,
             )
             if not passes_vol_spike_prefilter(metrics, cfg):
+                _note_prefilter_shadow(symbol, metrics, cfg)
                 continue
 
             from data.cmc_market_cap import passes_market_cap_filter, resolve_market_cap_usd
@@ -641,6 +667,7 @@ def _observe_shared_shadow(orchestrator, cfg: dict) -> None:
             vol_avg_period=vol_avg_period,
         )
         if not passes_vol_spike_prefilter(metrics, cfg):
+            # Shared-shadow observe never trades. A variant row here would flood.
             continue
         # Rank rows have no market cap. Resolve, and reject a still-unknown cap.
         # Shadow writes only its own CMC caches: a failure must not fill the
@@ -727,6 +754,7 @@ def _poll_shared(orchestrator, cfg: dict) -> None:
                 vol_avg_period=vol_avg_period,
             )
             if not passes_vol_spike_prefilter(metrics, cfg):
+                _note_prefilter_shadow(symbol, metrics, cfg)
                 continue
             # Same resolver as the legacy poll. A still-unknown cap is a skip (#852 N3).
             mcap = resolve_market_cap_usd(symbol, coin)

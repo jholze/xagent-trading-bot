@@ -122,6 +122,9 @@ class AuditTrail:
             self._attach_memory_shadow(entry, analysis)
         except Exception:
             pass
+        sensor_shadow = getattr(analysis, "sensor_shadow", None)
+        if isinstance(sensor_shadow, dict) and sensor_shadow:
+            entry["sensor_shadow"] = sensor_shadow
         log_decision(entry)
         persist_decision(entry)
 

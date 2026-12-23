@@ -1,0 +1,69 @@
+# KLTB-24 — entry_sensor_15m shadow variants
+
+Rev 0. 2026-12-23. Frozen before the build on this branch.
+
+The live `entry_sensor_15m` decision stays the committed gates. Named
+variants in config are scored on the same metrics and stored. They do not
+place, size, or block an order.
+
+## Acceptance criteria
+
+AC1. The trading fields of `evaluate_entry_sensor_15m` (triggered, action,
+confidence_boost, rationale, shadow_only, volume_spike_ratio, size_mult)
+are byte-identical with `shadow_variants` on and off. The call does not
+mutate `cfg` or `metrics`, and it does not write a file.
+Test: `test_trading_fields_byte_identical_with_shadow_on_or_off`.
+
+AC2. Variant thresholds come from config. A1 (`require_ema_breakout` true)
+blocks when price momentum is false and the live flag is false. A2
+(`vol_spike_mult` 4.0, `fakeout_min_body_atr_ratio` 0.45,
+`require_ema_breakout` true) blocks a 3.5 spike while the live 3.0 gate
+passes. The first failing gate is the one recorded.
+Test: `test_a1_blocks_missing_ema_and_a2_blocks_lower_spike`.
+
+AC3. Only the JSON boolean `true` enables variants. Any other `enabled`
+value yields no rows and no record.
+Test: `test_kill_switch_off_records_nothing`.
+
+AC4. A prefilter failure, which never calls `evaluate_entry_sensor_15m`,
+writes one row with `rsi_checked` false. A full evaluate that reaches the
+gates writes `rsi_checked` true.
+Test: `test_prefilter_record_skips_rsi`.
+
+AC5. A sensor order keeps `sensor_shadow` on `entry_lineage` through
+`stamp_decision_on_order`, `decision_lineage_from_order`,
+`lineage_from_mapping`, `public_lineage`, and `copy_decision_lineage`.
+Existing rsi stays. Secret-like keys are dropped. An order that is not an
+`entry_sensor_15m` order does not receive the snapshot.
+Test: `test_lineage_keeps_sensor_shadow_and_rsi`.
+
+AC6. A 15m job whose effective mode is not `active` still returns
+`{"action": "HOLD", "symbol": <symbol>, "normalized_action": "HOLD"}` and
+logs one INFO line `entry_sensor_15m skip tenant=<id> symbol=<symbol>: mode=<mode>`.
+A second call inside `inactive_skip_log_interval_sec` does not log again.
+A missing interval does not log. The skip is not a shadow row.
+Test: `test_inactive_skip_is_rate_limited`, `test_worker_skip_hold_unchanged`.
+
+AC7. `tools/sensor_shadow_report.py` reports, per variant, real buys the
+variant would have blocked. Outcome is prorated sell `pnl` plus open
+mark-to-market `(current_price - average_entry) * amount`. Lot
+`realized_pnl` is not added. A real HOLD is not a blocked buy.
+Test: `test_report_blocked_buy_outcome`.
+
+AC8. When the 15m frame has a `ts` column, the metrics include `candle_open`
+and `candle_still_open`. Width is the gap between the last two timestamps.
+A value at or above 1e11 is milliseconds. A frame without `ts` gains neither
+key.
+Test: `test_candle_still_open_from_bar_width`.
+
+AC9. Committed `config.json` ships A1 and A2 at the KLTB-22 values, with
+`shadow_variants.enabled` true and `inactive_skip_log_interval_sec` present.
+Live gate values stay 3.0 / 0.3 / false / 65.
+Test: `test_committed_config_pins_a1_a2`.
+
+## Evidence
+
+Before: no shadow rows, and a non-active sensor job returned HOLD with no
+log. After: the tests above, plus one local replay record in
+`docs/evidence/<pr>.md`. The trading fields in AC1 are the before/after
+metric. No backtest number is claimed. The variants are not applied to orders.

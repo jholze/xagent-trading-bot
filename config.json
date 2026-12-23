@@ -2023,7 +2023,25 @@
       "mover_lookback_days": 7,
       "ohlcv_max_per_cycle": 5,
       "ohlcv_budget_sec": 5
-    }
+    },
+    "shadow_variants": {
+      "enabled": true,
+      "max_bytes": 8000000,
+      "keep_lines": 20000,
+      "variants": [
+        {
+          "name": "A1",
+          "require_ema_breakout": true
+        },
+        {
+          "name": "A2",
+          "vol_spike_mult": 4.0,
+          "fakeout_min_body_atr_ratio": 0.45,
+          "require_ema_breakout": true
+        }
+      ]
+    },
+    "inactive_skip_log_interval_sec": 300
   },
   "regime_detector": {
     "enabled": true,

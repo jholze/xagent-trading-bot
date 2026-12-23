@@ -136,6 +136,22 @@ Committed `shadow` for both tenants follows the KLTB-17 addendum (`auswertungen/
 
 Mongo: a tenant body that replaces `entry_sensor_15m` and omits this block falls back to `hold_override_by_mode.MOMENTUM` = `block`. This change writes no tenant body.
 
+## Shadow filter variants (`entry_sensor_15m.shadow_variants`, KLTB-24)
+
+The live gates stay the committed values (`vol_spike_mult` 3.0, `fakeout_min_body_atr_ratio` 0.3, `require_ema_breakout` false, `block_buy_if_rsi_4h_above` 65). `shadow_variants` scores extra gate sets on the same metrics and writes an observe row. It does not change the buy, the size, or the hold.
+
+| key | committed | meaning |
+| --- | --- | --- |
+| `entry_sensor_15m.shadow_variants.enabled` | `true` | Kill switch. Only the JSON boolean `true` turns the variants on. |
+| `entry_sensor_15m.shadow_variants.variants` | A1, A2 | Each item has `name` and any of `vol_spike_mult`, `fakeout_min_body_atr_ratio`, `require_ema_breakout`, `block_buy_if_rsi_4h_above`. A key the item omits stays at the live config. |
+| `entry_sensor_15m.shadow_variants.max_bytes` | `8000000` | Rotate `logs/entry_sensor_shadow_variants.jsonl` when the file is larger. A missing or invalid pair skips rotation and still appends. |
+| `entry_sensor_15m.shadow_variants.keep_lines` | `20000` | Lines kept after a rotation. |
+| `entry_sensor_15m.inactive_skip_log_interval_sec` | `300` | Minimum seconds between INFO lines for one tenant and symbol whose mode is not `active`. A missing or invalid value means no line. |
+
+A1 sets `require_ema_breakout` true. A2 sets `vol_spike_mult` 4.0, `fakeout_min_body_atr_ratio` 0.45, and `require_ema_breakout` true. Rows go to `logs/entry_sensor_shadow_variants.jsonl`, the decision audit (`sensor_shadow`), and `entry_lineage.sensor_shadow` when the sensor order is placed. `tools/sensor_shadow_report.py` joins those rows to paper fills by `record_id`.
+
+A 15m job skipped because the effective mode is not `active` logs `entry_sensor_15m skip tenant=<id> symbol=<symbol>: mode=<mode>` at INFO. That skip is not a shadow row. Python does not fill these numbers. A tenant body that replaces `entry_sensor_15m` and omits the block turns the variants off.
+
 ## RISK_OFF exposure limit (`risk.risk_off_exposure_limit`, KLTB-22 / #818)
 
 On each closed eval bar, while the configured daily regime is RISK_OFF and has been RISK_OFF for `hysteresis_hours`, the pass picks the weakest unlocked long until the long invested ratio is at or under `max_exposure_pct`. Long mark is `qty * price` for lots whose side is not `short`. Open shorts are left out of that mark and are never trim candidates. Cash is the figure the book loader returns. One pass, weakest unrealized percent first. A partial whose slice is under `risk.min_sell_notional_usdt` is skipped, not upgraded to a full close. Locked lots (`auto_sell_blocked`) and lots younger than `min_hold_hours` are skipped. Missing entry time is skipped.
