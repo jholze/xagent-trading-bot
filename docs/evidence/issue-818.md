@@ -60,3 +60,19 @@ Combined A2+B4 at 0.70% was full net −10.52% and max DD 10.91% (21 trades). It
 BTC buy and hold at 0.70% was net −41.83% and max DD 48.92%. It is not a pass gate.
 
 `owner-approved` is not set on this pull request. The money-path unit job stays red until Jens or Kay adds that label. Do not merge before a non-Grok review and the Claude Opus final review.
+
+## KLTB-25 cash floor (same issue, no behaviour change)
+
+Investigation only. `cash_policy` values, tenant overlays, and `risk.risk_off_exposure_limit` are unchanged. The adaptive reject in `risk/risk_manager.py` now has the effective-floor formula in a comment. Tests: `tests/unit/test_cash_floor_adaptive.py`. Write-up: `auswertungen/kltb25_cash_floor/report.md`.
+
+About 10% cash is the DEPLOY outcome (base 12 + deploy delta −4 = 8% of NAV, plus the 1.5% DCA budget). A quoted 18.0% is HARVEST (12 + 6) with drawdown delta off. The check does not sell back up to that quote.
+
+| metric | before | after |
+| --- | --- | --- |
+| Adaptive floor formula | `evaluate_cash_policy` only | same formula, commented on the adaptive reject |
+| `risk.cash_policy` / `cash_floor_pct` | committed staging values | unchanged |
+| New-buy cap | one evaluate caps at `spendable_new` and the next evaluate re-reads cash | unchanged; unit test pins it |
+| Reject text | `Cash floor (MODE): free $… (new\|dca) (floor $… / P%, cash $…)` | same text |
+| `risk.risk_off_exposure_limit` | shadow, enabled false, tenants empty | unchanged |
+| Unit suite `./scripts/run_unit_tests.sh --parallel -q` | not re-run for this note | 7749 passed, 2 skipped, 1 xfailed (113 subtests) |
+| Ruff `E9,F821,F823` on changed Python | n/a | pass (ruff 0.17.3) |
