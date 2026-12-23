@@ -163,7 +163,7 @@ The cycle does not place that sell. There is no sell function and no apply mode.
 
 On each evaluated boundary the cycle logs one `risk_off_exposure summary` INFO line: tenant, reason, long invested ratio, cash, the would-trim count, and `unpriced`. The same line is written when the pass skips or finds nothing (`tenant`, `mode`, `real_orders`, `execution_mode`, `regime`, `regime_unknown`, `risk_on`, `book`, `cash`, `unpriced`, `none`). Ratio and cash are `na` when the book was not read. `unpriced` is `na` then, and `0` when every long lot has a positive price. A long with quantity above zero and a missing or non-positive price increments `unpriced`. Open shorts are not counted. When `unpriced` is above zero the logged ratio is `na`, because a priced-only ratio would understate the book. If that book also has no would-trim, the reason is `unpriced`, not `none` and not ratio 0. A chosen lot also logs one `risk_off_exposure would_trim` line. `enabled` false, a bad config, a cycle outside the slack window, and a repeat call in the same window do not log.
 
-The pass runs only when `enabled` is true, `mode` is `shadow`, and the active tenant id is in `tenants`. A missing list, an empty list, a blank tenant id, or a tenant that is not in the list is off before any candle fetch. Membership is case-insensitive. Python does not special-case a tenant name. Committed `tenants` is `[]`, so every tenant is off.
+The pass runs only when `enabled` is true, `mode` is `shadow`, and the active tenant id is in `tenants`. A missing list, an empty list, a blank tenant id, or a tenant that is not in the list is off before any candle fetch. Membership is case-insensitive. Python does not special-case a tenant name. Committed `tenants` is `["default"]`. That tenant reaches the candle fetch and can log `would_trim`. Any other tenant, including henry, stops before the fetch. It logs one skip summary with `reason=tenant` and does not read the book or place an order.
 
 The regime symbol, timeframe, bar length, and SMA length are the keys below. Python does not fill them in. A missing key fails closed with no log. Unknown cash or a book failure logs one summary and does not sell. A candle fetch that raises logs `reason=regime`. Missing or empty candles, where the regime is unknown, log `reason=regime_unknown` instead of `risk_on`. Neither of those two sets the boundary mark, so a later cycle inside the slack window runs the pass again and can log again. `places_real_orders` true always skips the pass, including when `refuse_real_orders` is false. Kill switch: `enabled` false, or `tenants` set to `[]`. That does not change `entry_sensor_15m`.
 
@@ -177,9 +177,9 @@ Issue #818 is the cash-floor investigation. This block is the pre-registered par
 
 | key | committed | meaning |
 | --- | --- | --- |
-| `risk.risk_off_exposure_limit.enabled` | `false` | Master switch. `false` logs nothing and sells nothing. |
+| `risk.risk_off_exposure_limit.enabled` | `true` | Master switch. `false` logs nothing and sells nothing. |
 | `risk.risk_off_exposure_limit.mode` | `shadow` | Only `shadow` logs the summary and any would-trim lines. Any other value logs one skip summary and sells nothing. |
-| `risk.risk_off_exposure_limit.tenants` | `[]` | Tenant ids that may log. Missing or empty is off for every tenant. |
+| `risk.risk_off_exposure_limit.tenants` | `["default"]` | Tenant ids that may log a would-trim. Missing or empty is off for every tenant. |
 | `risk.risk_off_exposure_limit.max_exposure_pct` | `0.35` | Gross invested-ratio cap. Must be strictly between 0 and 1. |
 | `risk.risk_off_exposure_limit.trim_fraction` | `1.0` | Fraction of the chosen lot sold each step. `1.0` is a full close. A value under 1 skips the lot when `notional * fraction` is below the min sell. |
 | `risk.risk_off_exposure_limit.min_hold_hours` | `24` | Lots younger than this are not trimmed. |
@@ -196,6 +196,16 @@ Issue #818 is the cash-floor investigation. This block is the pre-registered par
 | `risk.risk_off_exposure_limit.min_sell_notional_usdt` | absent | Omitted. The loader copies `risk.min_sell_notional_usdt` (committed 300). If both are missing the block does not run. |
 
 Rollback: set `enabled` to false, or set `tenants` to `[]`. Neither places a sell. The cycle cannot be switched into a sell mode.
+
+The paper log lines are INFO. The bracket clock is `observability.display_timezone` (committed `Europe/Berlin`), not UTC. `tools/risk_off_exposure_shadow_report.py` reads that zone from `--config` and writes `timestamp_utc`.
+
+`risk_off_exposure summary tenant=<id> reason=<reason> invested_ratio=<ratio|na> cash=<cash|na> would_trim=<n> unpriced=<n|na>`
+
+`risk_off_exposure would_trim tenant=<id> symbol=<symbol> timeframe=<tf> fraction=<0.0000> price=<0.00000000> unreal_pct=<0.0000>`
+
+`invested_ratio` is the long exposure. The cap is not on the line. The tool stamps `risk.risk_off_exposure_limit.max_exposure_pct` from the config file you pass. Quantity is not on the line. The comparison below is per unit of the base asset. A dollar figure joins the paper ledger lot for that symbol and timeframe at `timestamp_utc`, read-only.
+
+On 2027-01-06, pass the paper log, this config (or the config that was running, so the cap is the one that produced the rows), `--as-of 2027-01-06T00:00:00Z`, `--round-trip-cost 0.007`, and a JSON map of later prices. The KLTB-22 replay treated 0.70% as a round trip (0.35% per side). The tool applies that split only to the fraction you pass. For each would-trim, trim proceeds are `decision_price * (1 - side)` and hold proceeds are `later_price * (1 - side)`. `later_price` is the mark or the realized exit at the as-of. The tool does not place an order.
 
 ## Adaptive cash floor (`risk.cash_policy`)
 
