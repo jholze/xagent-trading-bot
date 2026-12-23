@@ -109,3 +109,25 @@ AC15. A tenant turns variants off by setting `shadow_variants.enabled` to
 false. Omitting the block inherits it, because tenant config is deep-merged.
 Test: the settings reference states that. `test_committed_config_pins_a1_a2`
 pins the new keys.
+
+## Rev 2 — dedupe key, unmatched candles, explicit backtest pause (2026-12-23)
+
+Rev 0 and Rev 1 stay. These criteria cover the observe path only.
+
+AC16. A hold is one row per tenant, symbol, and candle while the variant
+failing-gate names stay the same. A change in the numeric rationale is not
+a new row. A different gate name is a new row. The dedupe slot is one entry
+per tenant and symbol, and it is stored only after the JSONL append
+succeeds. A failed append is retried.
+Test: `test_hold_dedupe_and_buy_file`,
+`test_hold_dedupe_remembers_after_a_successful_write`.
+
+AC17. `unmatched` counts distinct tenant, symbol, and candle among
+sensor-triggered rows that have no filled order. Repeat evaluations of the
+same candle add one. `real_buys` and `would_block` stay per matched order.
+Test: `test_unmatched_counts_one_candle_once`.
+
+AC18. `XAccountBacktester._evaluate_bot_strategy` calls
+`pause_shadow_publish` around `evaluate_with_market`. There is no stack
+filename check. A publish attempted inside that call does not write.
+Test: `test_x_account_backtester_pauses_shadow_publish`.

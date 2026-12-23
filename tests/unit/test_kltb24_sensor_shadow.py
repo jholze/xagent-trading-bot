@@ -706,7 +706,14 @@ def test_hold_dedupe_and_buy_file(tmp_path, monkeypatch):
     changed = _metrics(spike=1.5)
     changed["candle_open"] = metrics["candle_open"]
     note_prefilter_hold(symbol="BBB/USDT", metrics=changed, cfg=cfg, tenant_id="henry")
-    assert len(load_jsonl(str(hold))) == 2
+    assert len(load_jsonl(str(hold))) == 1
+    other_gate = _metrics(spike=5.0, body=0.1)
+    other_gate["candle_open"] = metrics["candle_open"]
+    note_prefilter_hold(symbol="BBB/USDT", metrics=other_gate, cfg=cfg, tenant_id="henry")
+    rows = load_jsonl(str(hold))
+    assert len(rows) == 2
+    assert rows[0]["variants"][0]["gate"] == "vol_spike"
+    assert rows[1]["variants"][0]["gate"] == "body_atr"
     triggered = build_shadow_record(
         symbol="BBB/USDT",
         metrics=metrics,
@@ -809,19 +816,123 @@ def test_attach_requires_symbol_and_tenant_and_skips_backtest(tmp_path, monkeypa
     assert len(load_jsonl(str(buy))) == 1
     assert not hold.exists()
 
-    def _backtest_frame():
-        return True
 
-    monkeypatch.setattr("services.entry_sensor_shadow._caller_is_backtest", _backtest_frame)
-    attach_final_shadow(
-        record,
-        symbol="BBB/USDT",
-        tenant_id="default",
-        final_action="BUY",
-        cfg=_cfg(),
-        publish=True,
+def test_hold_dedupe_remembers_after_a_successful_write(tmp_path, monkeypatch):
+    from services import observability_store
+    from services.entry_sensor_shadow import _hold_signatures
+
+    reset_for_tests()
+    hold, _buy = _allow_writes(monkeypatch, tmp_path)
+    metrics = _metrics(spike=1.0)
+    metrics["candle_open"] = "2026-12-23T12:00:00Z"
+    cfg = _cfg()
+    calls = {"n": 0}
+    real_append = observability_store.append_jsonl
+
+    def _flaky(path, record):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("disk")
+        real_append(path, record)
+
+    monkeypatch.setattr(observability_store, "append_jsonl", _flaky)
+    note_prefilter_hold(symbol="BBB/USDT", metrics=metrics, cfg=cfg, tenant_id="henry")
+    assert _hold_signatures == {}
+    note_prefilter_hold(symbol="BBB/USDT", metrics=metrics, cfg=cfg, tenant_id="henry")
+    assert len(load_jsonl(str(hold))) == 1
+    assert len(_hold_signatures) == 1
+    note_prefilter_hold(symbol="BBB/USDT", metrics=metrics, cfg=cfg, tenant_id="henry")
+    assert len(load_jsonl(str(hold))) == 1
+    later = dict(metrics)
+    later["candle_open"] = "2026-12-23T12:15:00Z"
+    note_prefilter_hold(symbol="BBB/USDT", metrics=later, cfg=cfg, tenant_id="henry")
+    assert len(load_jsonl(str(hold))) == 2
+    assert len(_hold_signatures) == 1
+    reset_for_tests()
+
+
+def test_unmatched_counts_one_candle_once():
+    base = {
+        "record_id": "a",
+        "tenant_id": "henry",
+        "symbol": "BBB/USDT",
+        "sensor_triggered": True,
+        "final_action": "HOLD",
+        "real_decision": "HOLD",
+        "variants": [
+            {"name": "A2", "would_pass": False, "would_block": True, "gate": "vol_spike"},
+        ],
+        "metrics": {"candle_open": "2026-12-23T12:00:00Z"},
+    }
+    second = dict(base)
+    second["record_id"] = "b"
+    second["metrics"] = {"candle_open": "2026-12-23T12:00:00Z"}
+    third = dict(base)
+    third["record_id"] = "c"
+    third["metrics"] = {"candle_open": "2026-12-23T12:15:00Z"}
+    report = build_report([base, second, third], [], [])
+    variant = report["variants"]["A2"]
+    assert variant["unmatched"] == 2
+    assert variant["real_buys"] == 0
+    assert variant["would_block"] == 0
+
+
+def test_x_account_backtester_pauses_shadow_publish(tmp_path, monkeypatch):
+    from intelligence.x_account_backtest import XAccountBacktester
+    from services.entry_sensor_shadow import _publish_enabled, publish_shadow_record
+    from x_analyzer import XSignal
+
+    reset_for_tests()
+    _hold, buy = _allow_writes(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        "intelligence.x_account_backtest.get_indicators_at_time",
+        lambda *args, **kwargs: {
+            "rsi": 40.0,
+            "lower_bb": 1.0,
+            "vol_multiplier": 1.0,
+            "close": 1.0,
+        },
     )
-    assert len(load_jsonl(str(buy))) == 1
+    seen = {}
+
+    def _eval(coin, market, x_signals=None):
+        seen["enabled"] = _publish_enabled.get()
+        record = build_shadow_record(
+            symbol="BBB/USDT",
+            metrics=_metrics(momentum=True),
+            cfg=_cfg(),
+            rsi_4h=50.0,
+            include_rsi=True,
+            real_action="BUY",
+            real_reason="15m vol spike 3.50x",
+            triggered=True,
+            final_action="BUY",
+            tenant_id="default",
+        )
+        publish_shadow_record(record, _cfg())
+        return SimpleNamespace(recommended=False, normalized_action="HOLD")
+
+    backtester = XAccountBacktester(config={
+        "accuracy": {"buy_success_pct": 3.0, "sell_success_pct": -2.0},
+        "max_usdt_per_trade": 150,
+        "x_backtest": {
+            "max_hold_days": 7,
+            "target_tolerance_pct": 0.5,
+            "min_signal_age_hours": 24,
+        },
+    })
+    backtester.analyzer.get_trust_score = lambda account: 70.0
+    backtester._decision_engine.evaluate_with_market = _eval
+    parsed = XSignal(account="acct", coin="BBB", action="BUY", confidence=80, rationale="x")
+    would, action, rsi = backtester._evaluate_bot_strategy(
+        parsed, 1.0, datetime(2026, 12, 23, tzinfo=timezone.utc),
+    )
+    assert seen["enabled"] is False
+    assert would is False
+    assert action == "HOLD"
+    assert rsi == 40.0
+    assert not buy.exists()
+    reset_for_tests()
 
 
 def _decision_blob(analysis) -> str:

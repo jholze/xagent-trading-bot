@@ -7,7 +7,8 @@ The durable source is ``entry_lineage.sensor_shadow`` on filled orders.
 or JSONL). Order snapshots overwrite JSONL rows that share a record id.
 
 A real buy is a row matched to a filled order. Sensor-triggered rows with
-no fill are reported as unmatched. Open lots without a price are counted.
+no fill count once per tenant, symbol, and candle (`unmatched`). Open lots
+without a price are counted.
 """
 
 from __future__ import annotations

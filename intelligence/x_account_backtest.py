@@ -272,9 +272,12 @@ class XAccountBacktester:
         parsed.effective_confidence = parsed.confidence * (parsed.trust_score / 100)
 
         try:
-            analysis = self._decision_engine.evaluate_with_market(
-                coin, market, x_signals=[parsed],
-            )
+            from services.entry_sensor_shadow import pause_shadow_publish
+
+            with pause_shadow_publish():
+                analysis = self._decision_engine.evaluate_with_market(
+                    coin, market, x_signals=[parsed],
+                )
         except Exception as e:
             log(f"Backtest bot strategy eval failed for {symbol}: {e}", "WARNING")
             return False, "HOLD", indicators["rsi"]

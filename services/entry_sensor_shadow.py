@@ -10,7 +10,6 @@ durable join for the report. The Mongo mirror is obs_entry_sensor_shadow_variant
 from __future__ import annotations
 
 import contextvars
-import inspect
 import json
 import os
 import time
@@ -28,7 +27,8 @@ BUY_LOG_FILENAME = "entry_sensor_shadow_variants_buy.jsonl"
 OBS_COLLECTION = "obs_entry_sensor_shadow_variants"
 
 _skip_logged_at: dict[tuple[str, str], float] = {}
-_hold_signatures: dict[tuple[str, str, str], str] = {}
+# One slot per tenant and symbol: (candle_open, gate signature).
+_hold_signatures: dict[tuple[str, str], tuple[str, str]] = {}
 _rotate_warned = False
 _publish_enabled: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "entry_sensor_shadow_publish",
@@ -67,28 +67,16 @@ def shadow_log_path(filename: str | None = None) -> str:
 
 @contextmanager
 def pause_shadow_publish():
-    """Suppress JSONL and Mongo writes. In-memory records are unchanged."""
+    """Suppress JSONL and Mongo writes. In-memory records are unchanged.
+
+    Backtests call this around ``evaluate_with_market``. A file name on the
+    stack is not a switch: a rename or a checkout path would change it.
+    """
     token = _publish_enabled.set(False)
     try:
         yield
     finally:
         _publish_enabled.reset(token)
-
-
-def _caller_is_backtest() -> bool:
-    """True when a backtest frame is on the stack. Those runs must not write."""
-    frame = inspect.currentframe()
-    depth = 0
-    try:
-        while frame is not None and depth < 25:
-            filename = (frame.f_code.co_filename or "").replace("\\", "/").lower()
-            if "backtest" in filename:
-                return True
-            frame = frame.f_back
-            depth += 1
-    finally:
-        del frame
-    return False
 
 
 def _shadow_block(cfg: dict | None) -> dict | None:
@@ -180,48 +168,55 @@ def _rotate_limits(cfg: dict | None) -> tuple[int, int] | None:
 
 
 def _hold_signature(record: dict) -> str:
+    """Variant failing-gate names. The numeric rationale is not part of the key."""
     parts = []
     for row in record.get("variants") or []:
         if not isinstance(row, dict):
             continue
-        parts.append(
-            f"{row.get('name')}|{row.get('gate')}|{bool(row.get('would_block'))}"
-        )
-    reason = str(record.get("real_reason") or "")
-    return f"{reason}#{','.join(parts)}"
+        parts.append(f"{row.get('name')}|{row.get('gate') or ''}")
+    return ",".join(parts)
+
+
+def _dedupe_key(record: dict, cfg: dict | None) -> tuple[tuple[str, str], str, str] | None:
+    """Tenant/symbol key plus candle and gate signature, or None when dedupe is off."""
+    if record.get("sensor_triggered"):
+        return None
+    block = _shadow_block(cfg)
+    if block is None or block.get("dedupe_holds") is not True:
+        return None
+    metrics = record.get("metrics") if isinstance(record.get("metrics"), dict) else {}
+    candle = str(metrics.get("candle_open") or "")
+    key = (str(record.get("tenant_id") or ""), str(record.get("symbol") or ""))
+    return key, candle, _hold_signature(record)
 
 
 def _hold_is_new(record: dict, cfg: dict | None) -> bool:
-    """Prefilter and gate holds: one row per tenant, symbol, and candle.
+    """True when this hold is not the same candle and the same failing gates.
 
-    A later row is written when the failing gate or reason changes.
-    ``dedupe_holds`` must be the JSON boolean true. Sensor-triggered rows
-    are not deduped here; they go to the buy file.
+    ``dedupe_holds`` must be the JSON boolean true. A new candle replaces the
+    one stored slot. Sensor-triggered rows are not deduped here.
     """
-    if record.get("sensor_triggered"):
+    ident = _dedupe_key(record, cfg)
+    if ident is None:
         return True
-    block = _shadow_block(cfg)
-    if block is None or block.get("dedupe_holds") is not True:
-        return True
-    metrics = record.get("metrics") if isinstance(record.get("metrics"), dict) else {}
-    candle = str(metrics.get("candle_open") or "")
-    key = (
-        str(record.get("tenant_id") or ""),
-        str(record.get("symbol") or ""),
-        candle,
-    )
-    signature = _hold_signature(record)
-    if _hold_signatures.get(key) == signature:
-        return False
-    _hold_signatures[key] = signature
-    return True
+    key, candle, signature = ident
+    return _hold_signatures.get(key) != (candle, signature)
+
+
+def _remember_hold(record: dict, cfg: dict | None) -> None:
+    """Remember a hold only after its JSONL append succeeded."""
+    ident = _dedupe_key(record, cfg)
+    if ident is None:
+        return
+    key, candle, signature = ident
+    _hold_signatures[key] = (candle, signature)
 
 
 def write_shadow_record(record: dict, cfg: dict | None) -> None:
     """Append one JSONL row and mirror it. Never raises into the caller."""
     if not isinstance(record, dict) or not _write_allowed():
         return
-    if not _publish_enabled.get() or _caller_is_backtest():
+    if not _publish_enabled.get():
         return
     triggered = bool(record.get("sensor_triggered"))
     if not _hold_is_new(record, cfg):
@@ -237,6 +232,7 @@ def write_shadow_record(record: dict, cfg: dict | None) -> None:
     except Exception as exc:
         log(f"entry_sensor_15m shadow write failed: {exc}", "WARNING")
         return
+    _remember_hold(record, cfg)
     try:
         from services.observe_streams import mirror_record
 
@@ -701,8 +697,8 @@ def build_report(records: list[dict], orders: list[dict], lots: list[dict] | Non
     """Per variant: filled buys the variant would have blocked, and their outcome.
 
     A real buy is a row matched to a filled order. Sensor-triggered rows with
-    no fill are ``unmatched``. Open lots without a price are counted once per
-    order and are not given a mark.
+    no fill count once per tenant, symbol, and candle (``unmatched``). Open
+    lots without a price are counted once per order and are not given a mark.
     """
     lots = lots or []
     durable = records_from_orders(orders)
@@ -729,6 +725,7 @@ def build_report(records: list[dict], orders: list[dict], lots: list[dict] | Non
         blocked = []
         real_buys = 0
         unmatched = 0
+        seen_unmatched: set[tuple[str, str, str]] = set()
         for record in records:
             row = next(
                 (
@@ -747,7 +744,15 @@ def build_report(records: list[dict], orders: list[dict], lots: list[dict] | Non
                 or str(record.get("final_action") or "") == "BUY"
                 or str(record.get("real_decision") or "") == "BUY"
             ):
-                unmatched += 1
+                metrics = record.get("metrics") if isinstance(record.get("metrics"), dict) else {}
+                mark = (
+                    str(record.get("tenant_id") or ""),
+                    str(record.get("symbol") or ""),
+                    str(metrics.get("candle_open") or ""),
+                )
+                if mark not in seen_unmatched:
+                    seen_unmatched.add(mark)
+                    unmatched += 1
                 continue
             else:
                 continue

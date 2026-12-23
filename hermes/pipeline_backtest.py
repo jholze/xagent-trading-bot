@@ -126,7 +126,12 @@ class PipelineBacktester:
             )
 
             cmc_signals = signals_at_timestamp(cmc_posts, bar_ts, trust_score=trust, ttl_ms=ttl_ms)
-            analysis = self.decision_engine.evaluate_with_market(coin, market, cmc_signals=cmc_signals)
+            from services.entry_sensor_shadow import pause_shadow_publish
+
+            with pause_shadow_publish():
+                analysis = self.decision_engine.evaluate_with_market(
+                    coin, market, cmc_signals=cmc_signals,
+                )
             action = analysis.action if analysis else "HOLD"
 
             in_window = True

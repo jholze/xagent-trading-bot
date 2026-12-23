@@ -959,10 +959,13 @@ def decide_bar(
     )
     analysis = None
     try:
-        analysis = engine.evaluate_with_market(
-            {"symbol": symbol, "timeframe": timeframe, "strategy_params": params},
-            market,
-        )
+        from services.entry_sensor_shadow import pause_shadow_publish
+
+        with pause_shadow_publish():
+            analysis = engine.evaluate_with_market(
+                {"symbol": symbol, "timeframe": timeframe, "strategy_params": params},
+                market,
+            )
     except Exception:
         analysis = None
 
