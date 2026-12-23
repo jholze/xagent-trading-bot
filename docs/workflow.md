@@ -47,7 +47,7 @@ in `config.json`, plus the patterns `aria_bot.py`, `*.live.json`, `services/entr
 2. **Coder** — creates the branch and its worktree, implements, adds tests, runs the unit suite locally.
 3. **PR** — against `staging`, English title, PR body with an `## Evidence` heading (test result, before/after metric).
    Money path: `docs/evidence/<pr-or-issue>.md` with a before/after table; the `owner-approved` label is set by Jens, or by Kay for staging merges.
-4. **CI green** — required check `unit` (aggregates `classify`, `pytest`, `review-gates`, `hypothesis-evidence`, `ruff`).
+4. **CI green** — required check `unit` (aggregates `classify`, `pytest`, `review-gates`, `hypothesis-evidence`, `ruff`, `weed-ratchet`).
 5. **Review** — DeepSeek per-PR review in an Omnigent session of this project (agent `deepseek_review`, verified with
    `list_agents` on 2026-11-04; confirm the session's model from its usage record; title
    `Kay review PR<n> deepseek`, one session per PR and model, reused on re-review). Claude Opus final review (agent

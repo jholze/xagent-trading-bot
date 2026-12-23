@@ -175,9 +175,24 @@ jobs:
           pip install 'ruff==0.17.3'
           python scripts/ci/ruff_changed.py
 
+  weed-ratchet:
+    name: weed-ratchet
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Ratchet weeds
+        env:
+          WEED_RATCHET_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          WEED_RATCHET_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci/weed_ratchet.py --pr-base-ref "$WEED_RATCHET_BASE_REF" --pr-base-sha "$WEED_RATCHET_BASE_SHA"
+
   unit:
     name: unit
-    needs: [classify, pytest, review-gates, hypothesis-evidence, ruff]
+    needs: [classify, pytest, review-gates, hypothesis-evidence, ruff, weed-ratchet]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -195,6 +210,7 @@ jobs:
           GATES: ${{ needs.review-gates.result }}
           HYPOTHESIS: ${{ needs.hypothesis-evidence.result }}
           RUFF: ${{ needs.ruff.result }}
+          WEED: ${{ needs.weed-ratchet.result }}
         run: |
           set -euo pipefail
           if git fetch --no-tags --depth=1 origin "$BASE_SHA" \
@@ -213,7 +229,7 @@ jobs:
               exit 1
             fi
           fi
-          for result in "$GATES" "$HYPOTHESIS" "$RUFF"; do
+          for result in "$GATES" "$HYPOTHESIS" "$RUFF" "$WEED"; do
             if [ "$result" != "success" ]; then
               echo "required gate result is ${result} (need success)"
               exit 1
