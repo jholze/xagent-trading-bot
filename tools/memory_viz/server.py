@@ -196,6 +196,9 @@ class CortexHandler(BaseHTTPRequestHandler):
             if w:
                 h["watcher_polls"] = w.polls
                 h["watcher_added"] = w.added_total
+                h["watcher_curations"] = w.curations
+                h["watcher_known"] = len(w._known)
+                h["watcher_known_cap"] = w.max_known
             return self._json(200, h)
         if path == "/api/cortex":
             return self._json(200, get_store().public_cortex())
@@ -271,6 +274,7 @@ class CortexHandler(BaseHTTPRequestHandler):
                 "title": node.get("title"),
                 "preview": node.get("preview"),
                 "created_at": node.get("created_at"),
+                "repeat_count": node.get("repeat_count", 1),
                 "nbs": node.get("nbs") or [],
             }
             links = store.graph_links_for_id(str(pub["id"]))

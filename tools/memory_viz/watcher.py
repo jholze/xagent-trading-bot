@@ -1,10 +1,11 @@
-"""Background poller: new memory_rag_chunks → store upsert → WebSocket broadcast."""
+"""Background poller: new memory_rag_chunks → store upsert + curation → WebSocket broadcast."""
 
 from __future__ import annotations
 
 import os
 import threading
 import time
+from collections import OrderedDict
 from typing import Any, Callable
 
 from tools.memory_viz.mongo_source import (
@@ -14,6 +15,9 @@ from tools.memory_viz.mongo_source import (
 )
 from tools.memory_viz.store import CortexStore
 from tools.memory_viz.ws_hub import get_hub
+
+DEFAULT_KNOWN_MULTIPLIER = 4
+MIN_KNOWN_CAP = 1000
 
 
 def _env_float(name: str, default: float) -> float:
@@ -31,24 +35,67 @@ class MemoryWatcher:
         poll_sec: float | None = None,
         fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
         broadcast_fn: Callable[[dict[str, Any]], int] | None = None,
+        max_known: int | None = None,
     ) -> None:
         self.store = store
         self.poll_sec = poll_sec if poll_sec is not None else _env_float("MEMORY_VIZ_POLL_SEC", 5.0)
         self._fetch = fetch_fn or fetch_rag_docs
         self._broadcast = broadcast_fn or (lambda ev: get_hub().broadcast(ev))
+        self.max_known = (
+            max(1, int(max_known))
+            if max_known is not None
+            else max(self.store.max_nodes * DEFAULT_KNOWN_MULTIPLIER, MIN_KNOWN_CAP)
+        )
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._known: set[str] = set()
+        self._known: OrderedDict[str, None] = OrderedDict()
         self._last_created = ""
+        self._evicted_floor_ts = ""
         self.polls = 0
         self.added_total = 0
+        self.curations = 0
         self.last_error = ""
+
+    def _remember(self, cid: str) -> None:
+        if not cid:
+            return
+        if cid in self._known:
+            self._known.move_to_end(cid)
+            return
+        self._known[cid] = None
+        while len(self._known) > self.max_known:
+            self._known.popitem(last=False)
+
+    def _sync_floor(self) -> None:
+        store_floor = self.store.evicted_floor_ts
+        if store_floor > self._evicted_floor_ts:
+            self._evicted_floor_ts = store_floor
+
+    def _is_stale_evicted(self, created_at: str) -> bool:
+        if not created_at:
+            return False
+        self._sync_floor()
+        if self._evicted_floor_ts and created_at <= self._evicted_floor_ts:
+            return True
+        if self.store.node_count >= self.store.max_nodes:
+            oldest = self.store.oldest_created_at
+            if oldest and created_at < oldest:
+                return True
+        return False
 
     def seed_known_from_store(self) -> None:
         pub = self.store.public_cortex()
-        self._known = {str(n.get("id")) for n in pub.get("nodes") or []}
-        times = [str(n.get("created_at") or "") for n in pub.get("nodes") or []]
+        self._known.clear()
+        times: list[str] = []
+        for n in pub.get("nodes") or []:
+            cid = str(n.get("id") or "")
+            if cid:
+                self._remember(cid)
+            ca = str(n.get("created_at") or "")
+            if ca:
+                times.append(ca)
         self._last_created = max(times) if times else ""
+        self._sync_floor()
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -64,44 +111,74 @@ class MemoryWatcher:
             self._thread.join(timeout=2.0)
 
     def poll_once(self) -> list[dict[str, Any]]:
-        """One poll cycle; returns public nodes that were newly added."""
+        """One poll + curation cycle; returns public nodes that were newly added."""
         self.polls += 1
+        known_ids = set(self._known.keys())
+        docs: list[dict[str, Any]] = []
+        primary_ok = False
         try:
             docs = self._fetch(
                 limit=200,
                 since_created_at=self._last_created or None,
-                exclude_ids=self._known,
+                exclude_ids=known_ids,
             )
+            primary_ok = True
+            self.last_error = ""
         except Exception as e:
             self.last_error = str(e)[:200]
-            return []
+            docs = []
 
-        # also catch inserts with same/older created_at but new ids
-        if not docs:
+        # Also catch inserts with same/older created_at but new ids,
+        # without re-loading entries already evicted past the floor.
+        if primary_ok and not docs:
             try:
-                recent = self._fetch(limit=80, exclude_ids=self._known)
-                docs = recent
+                recent = self._fetch(limit=80, exclude_ids=known_ids)
+                docs = [
+                    d
+                    for d in recent
+                    if not self._is_stale_evicted(str(d.get("created_at") or ""))
+                ]
             except Exception as e:
                 self.last_error = str(e)[:200]
-                return []
+                docs = []
 
-        new_public: list[dict[str, Any]] = []
+        added_ids: list[str] = []
         for doc in docs:
             cid = str(doc.get("chunk_id") or doc.get("_id") or "")
             if not cid or cid in self._known:
                 continue
+            ca = str(doc.get("created_at") or "")
+            if self._is_stale_evicted(ca):
+                self._remember(cid)
+                continue
             # provisional index; store reindexes
             node, vec, text = chunk_doc_to_node(doc, index=0)
             added = self.store.add_node(node, vec, text)
-            if not added:
-                continue
-            self._known.add(cid)
-            ca = str(doc.get("created_at") or "")
+            self._remember(cid)
             if ca > self._last_created:
                 self._last_created = ca
+            self._sync_floor()
+            if not added:
+                continue
+            added_ids.append(cid)
+            self.added_total += 1
+
+        # Periodic curation on every poll cycle so the cap and dedupe hold even without restarts.
+        curation = self.store.curate()
+        self.curations += 1
+        for eid in curation.get("evicted_ids") or []:
+            self._remember(eid)
+        for did in curation.get("deduped_ids") or []:
+            self._remember(did)
+        self._sync_floor()
+
+        new_public: list[dict[str, Any]] = []
+        for cid in added_ids:
             full = self.store.get_node(cid)
-            if full:
-                pub = {
+            if not full:
+                continue
+            new_public.append(
+                {
                     "i": full.get("i"),
                     "id": full.get("id"),
                     "pos": full.get("pos"),
@@ -113,10 +190,10 @@ class MemoryWatcher:
                     "title": full.get("title"),
                     "preview": full.get("preview"),
                     "created_at": full.get("created_at"),
+                    "repeat_count": full.get("repeat_count", 1),
                     "nbs": full.get("nbs") or [],
                 }
-                new_public.append(pub)
-                self.added_total += 1
+            )
 
         if new_public:
             all_links: list[dict] = []
