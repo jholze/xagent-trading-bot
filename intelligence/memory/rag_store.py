@@ -15,6 +15,8 @@ from intelligence.memory.embeddings import cosine, embed_text
 from logger import log
 
 COL_RAG = "memory_rag_chunks"
+_RAG_INDEXES_READY = False
+_RAG_INDEXES_LOCK = threading.Lock()
 _FORBIDDEN = frozenset(
     {
         "orders",
@@ -102,12 +104,36 @@ class InMemoryRagBackend:
             self._docs.clear()
 
 
+def reset_rag_indexes_ready_for_tests() -> None:
+    """Allow the next Mongo RagStore construction to create indexes again."""
+    global _RAG_INDEXES_READY
+    with _RAG_INDEXES_LOCK:
+        _RAG_INDEXES_READY = False
+
+
+def _ensure_rag_indexes_once(store: "RagStore") -> None:
+    """Create memory_rag_chunks indexes once per process. Fail-open."""
+    global _RAG_INDEXES_READY
+    if _RAG_INDEXES_READY:
+        return
+    with _RAG_INDEXES_LOCK:
+        if _RAG_INDEXES_READY:
+            return
+        if store.ensure_indexes():
+            _RAG_INDEXES_READY = True
+
+
 class RagStore:
     """CRUD for RAG chunks. Fail-open on Mongo errors."""
 
     def __init__(self, backend: InMemoryRagBackend | None = None, db=None):
         self._memory = backend
         self._db = db
+        if self._memory is None:
+            try:
+                _ensure_rag_indexes_once(self)
+            except Exception as e:
+                log(f"rag ensure_indexes on construct failed: {e}", "WARNING")
 
     @classmethod
     def in_memory(cls) -> "RagStore":
@@ -180,17 +206,19 @@ class RagStore:
             log(f"rag list_chunks failed: {e}", "WARNING")
             return []
 
-    def ensure_indexes(self) -> None:
+    def ensure_indexes(self) -> bool:
         if self._memory is not None:
-            return
+            return True
         try:
             col = self._col()
             col.create_index("metadata.type")
             col.create_index("metadata.symbol")
             col.create_index("metadata.ledger_scope")
             col.create_index("created_at")
+            return True
         except Exception as e:
             log(f"rag ensure_indexes failed: {e}", "DEBUG")
+            return False
 
 
 def filter_matches(metadata: dict[str, Any], filters: dict[str, Any] | None) -> bool:
