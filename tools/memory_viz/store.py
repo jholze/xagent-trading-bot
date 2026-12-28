@@ -83,6 +83,7 @@ class CortexStore:
         self._evicted_floor_ts = ""
         self._evicted_floor_ids: set[str] = set()
         self._retired_ids: OrderedDict[str, None] = OrderedDict()
+        self._blocked_ids_by_ts: dict[str, set[str]] = {}
 
     def add_listener(self, fn: Callable[[dict[str, Any]], None]) -> None:
         self._listeners.append(fn)
@@ -134,6 +135,15 @@ class CortexStore:
             return False
         with self._lock:
             return cid in self._retired_ids
+
+    def is_blocked_id(self, cid: str) -> bool:
+        """True when cid is retired or still blocked for the live window / floor second."""
+        if not cid:
+            return False
+        with self._lock:
+            if cid in self._retired_ids:
+                return True
+            return self._is_second_blocked_locked(cid)
 
     @property
     def oldest_created_at(self) -> str:
@@ -207,6 +217,7 @@ class CortexStore:
             self._evicted_floor_ts = ""
             self._evicted_floor_ids = set()
             self._retired_ids = OrderedDict()
+            self._blocked_ids_by_ts = {}
             self._reindex_locked(nodes, vecs, texts)
             self._curate_locked(record_curation=False)
             self._revision += 1
@@ -228,18 +239,52 @@ class CortexStore:
             self._vectors = self._vectors[:n]
         self._cortex["texts"] = self._texts
 
+    def _blocked_horizon_locked(self) -> str:
+        if self._evicted_floor_ts:
+            return self._evicted_floor_ts
+        nodes = self._cortex.get("nodes") or []
+        times = [str(n.get("created_at") or "") for n in nodes if n.get("created_at")]
+        return min(times) if times else ""
+
+    def _prune_blocked_ids_locked(self) -> None:
+        """Drop per-second id memory once that second is older than the live window/floor."""
+        horizon = self._blocked_horizon_locked()
+        if not horizon:
+            return
+        for ts in list(self._blocked_ids_by_ts):
+            if ts < horizon:
+                del self._blocked_ids_by_ts[ts]
+
+    def _is_second_blocked_locked(self, cid: str) -> bool:
+        if not cid:
+            return False
+        for ids in self._blocked_ids_by_ts.values():
+            if cid in ids:
+                return True
+        return False
+
+    def _note_blocked_id_locked(self, cid: str, created_at: str) -> None:
+        if not cid or not created_at:
+            return
+        self._blocked_ids_by_ts.setdefault(created_at, set()).add(cid)
+        if created_at == self._evicted_floor_ts:
+            self._evicted_floor_ids.add(cid)
+        self._prune_blocked_ids_locked()
+
     def _note_evicted_locked(self, eid: str, created_at: str) -> None:
         if created_at > self._evicted_floor_ts:
             self._evicted_floor_ts = created_at
             self._evicted_floor_ids = set()
+            self._prune_blocked_ids_locked()
         if created_at and created_at == self._evicted_floor_ts and eid:
             self._evicted_floor_ids.add(eid)
-        self._retire_id_locked(eid)
+        self._retire_id_locked(eid, created_at)
 
-    def _retire_id_locked(self, cid: str) -> None:
+    def _retire_id_locked(self, cid: str, created_at: str = "") -> None:
         """Remember collapsed or replaced ids so they cannot resurrect after _known rotation."""
         if not cid:
             return
+        self._note_blocked_id_locked(cid, created_at)
         if cid in self._retired_ids:
             self._retired_ids.move_to_end(cid)
             return
@@ -342,13 +387,13 @@ class CortexStore:
                         old_id = str(nodes[prev_i].get("id") or "")
                         if old_id:
                             deduped_ids.append(old_id)
-                            self._retire_id_locked(old_id)
+                            self._retire_id_locked(old_id, str(nodes[prev_i].get("created_at") or ""))
                         best_by_sig[sig] = i
                     else:
                         old_id = str(n.get("id") or "")
                         if old_id:
                             deduped_ids.append(old_id)
-                            self._retire_id_locked(old_id)
+                            self._retire_id_locked(old_id, str(n.get("created_at") or ""))
 
             kept_indices = sorted(best_by_sig.values())
             for sig, keep_i in best_by_sig.items():
@@ -422,14 +467,14 @@ class CortexStore:
         with self._lock:
             if cid in self._by_id:
                 return False
-            if cid in self._retired_ids:
+            incoming_ts = str(node.get("created_at") or "")
+            if cid in self._retired_ids or self._is_second_blocked_locked(cid):
                 return False
             nodes = self._cortex.get("nodes")
             if nodes is None:
                 nodes = []
                 self._cortex["nodes"] = nodes
             self._align_sidecars_locked()
-            incoming_ts = str(node.get("created_at") or "")
             incoming_count = max(1, int(node.get("repeat_count") or 1))
 
             # Collapse duplicate content in-place. Replace the kept id only when the
@@ -451,10 +496,10 @@ class CortexStore:
                     self._texts[existing_idx] = full_text
                     self._by_id.pop(old_id, None)
                     self._by_id[cid] = existing_idx
-                    self._retire_id_locked(old_id)
+                    self._retire_id_locked(old_id, existing_ts)
                 else:
                     existing["repeat_count"] = merged_count
-                    self._retire_id_locked(cid)
+                    self._retire_id_locked(cid, incoming_ts)
                 self._deduped_total += 1
                 self._revision += 1
                 self._cortex["built_at"] = _utc_now()

@@ -457,6 +457,66 @@ class TestWatcherCurationAndBoundedKnown(unittest.TestCase):
         self.assertIsNone(store.get_node("c"))
         self.assertLessEqual(store.node_count, store.max_nodes)
 
+    def test_collapsed_sibling_stays_blocked_after_retired_set_rotates(self):
+        store = CortexStore(max_nodes=2)
+        dup = "duplicate same-second body"
+        live = {
+            "docs": [
+                _make_doc("a", dup, created_at="2026-12-28T15:00:00Z"),
+                _make_doc("b", "unique body B", created_at="2026-12-28T15:00:00Z"),
+                _make_doc("c", dup, created_at="2026-12-28T15:00:00Z"),
+                _make_doc("d", "unique body D", created_at="2026-12-28T15:00:00Z"),
+            ]
+        }
+        for doc in live["docs"]:
+            node, vec, text = chunk_doc_to_node(doc, index=0)
+            store.add_node(node, vec, text)
+
+        def fake_fetch(*, limit=200, since_created_at=None, exclude_ids=None):
+            skip = exclude_ids or set()
+            out = []
+            for d in reversed(live["docs"]):
+                if since_created_at and d["created_at"] <= since_created_at:
+                    continue
+                if d["chunk_id"] in skip:
+                    continue
+                out.append(d)
+                if len(out) >= limit:
+                    break
+            return out
+
+        w = MemoryWatcher(
+            store,
+            poll_sec=60,
+            fetch_fn=fake_fetch,
+            broadcast_fn=lambda ev: 1,
+            max_known=2,
+        )
+        w.seed_known_from_store()
+        self.assertEqual(sorted(n["id"] for n in store.public_cortex()["nodes"]), ["b", "d"])
+        self.assertTrue(store.is_retired_id("c"))
+
+        retire_cap = max(store.max_nodes * 4, 1000)
+        with store._lock:
+            for i in range(retire_cap + 5):
+                store._retire_id_locked(f"rotate_{i}", "2026-12-28T15:00:00Z")
+        self.assertFalse(store.is_retired_id("c"))
+        self.assertTrue(store.is_blocked_id("c"))
+        self.assertLessEqual(len(store.retired_ids), retire_cap)
+
+        node_c, vec_c, text_c = chunk_doc_to_node(live["docs"][2], index=0)
+        self.assertFalse(store.add_node(node_c, vec_c, text_c))
+        self.assertEqual(sorted(n["id"] for n in store.public_cortex()["nodes"]), ["b", "d"])
+
+        w._known.clear()
+        w.poll_once()
+        kept_after = sorted(n["id"] for n in store.public_cortex()["nodes"])
+        self.assertEqual(store.node_count, 2)
+        self.assertEqual(kept_after, ["b", "d"])
+        self.assertIsNotNone(store.get_node("b"))
+        self.assertIsNone(store.get_node("c"))
+        self.assertLessEqual(store.node_count, store.max_nodes)
+
 
 class TestLiveUiFollowsCappedSnapshot(unittest.TestCase):
     def test_watcher_broadcasts_cortex_sync_after_eviction(self):
