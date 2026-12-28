@@ -794,7 +794,8 @@ class ExitRealtimeHub:
 
             locked, _ = auto_sell_blocked(pos, "exit_ws")
             return bool(locked)
-        except Exception:
+        except Exception as exc:
+            log(f"exit_realtime cached lock check fail-closed: {exc}", "WARNING")
             return True
 
     def _fresh_lot_for_exit(
@@ -854,7 +855,8 @@ class ExitRealtimeHub:
             if not has_position_amount(candidate):
                 return None
             return candidate
-        except Exception:
+        except Exception as exc:
+            log(f"exit_realtime fire-time lot re-check fail-closed: {exc}", "WARNING")
             return None
 
     def _remember_book_recent_low(
@@ -953,7 +955,8 @@ class ExitRealtimeHub:
                     live_for_side = dict(ram)
                     if pos.get("recent_high"):
                         live_for_side["recent_high"] = pos["recent_high"]
-            except Exception:
+            except Exception as exc:
+                log(f"exit_realtime RAM lot overlay {sym}: {exc}", "WARNING")
                 live_for_side = pos
         try:
             from strategies.short_math import is_short as _lot_is_short
