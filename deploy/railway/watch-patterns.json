@@ -33,8 +33,23 @@
     "xagent-exit-radar": {
       "id": "ada2d9cd-0295-4f17-8910-5b420c9a2da3",
       "patterns": [
-        "services/exit_radar/**",
-        "services/exit_realtime/**"
+        "services/**",
+        "bus/**",
+        "core/**",
+        "data/**",
+        "execution/**",
+        "hermes/**",
+        "intelligence/**",
+        "notifications/**",
+        "risk/**",
+        "storage/**",
+        "strategies/**",
+        "webhooks/**",
+        "scripts/operator_mongo.py",
+        "scripts/daily_auswertung.py",
+        "locales/**",
+        "/*.py",
+        "/config.json"
       ]
     },
     "xagent-gainer-signal": {
