@@ -581,6 +581,12 @@ def _reset_leaky_module_globals() -> None:
         reset_writer_lease_for_tests()
     except Exception:
         pass
+    try:
+        from intelligence.memory.rag_store import reset_rag_indexes_ready_for_tests
+
+        reset_rag_indexes_ready_for_tests()
+    except Exception:
+        pass
 
 
 @pytest.fixture(autouse=True)
