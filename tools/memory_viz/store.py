@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import threading
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -81,6 +82,7 @@ class CortexStore:
         self._last_curated_at: str | None = None
         self._evicted_floor_ts = ""
         self._evicted_floor_ids: set[str] = set()
+        self._retired_ids: OrderedDict[str, None] = OrderedDict()
 
     def add_listener(self, fn: Callable[[dict[str, Any]], None]) -> None:
         self._listeners.append(fn)
@@ -121,6 +123,17 @@ class CortexStore:
     def evicted_floor_ids(self) -> frozenset[str]:
         with self._lock:
             return frozenset(self._evicted_floor_ids)
+
+    @property
+    def retired_ids(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(self._retired_ids)
+
+    def is_retired_id(self, cid: str) -> bool:
+        if not cid:
+            return False
+        with self._lock:
+            return cid in self._retired_ids
 
     @property
     def oldest_created_at(self) -> str:
@@ -193,6 +206,7 @@ class CortexStore:
             self._source = source
             self._evicted_floor_ts = ""
             self._evicted_floor_ids = set()
+            self._retired_ids = OrderedDict()
             self._reindex_locked(nodes, vecs, texts)
             self._curate_locked(record_curation=False)
             self._revision += 1
@@ -220,6 +234,19 @@ class CortexStore:
             self._evicted_floor_ids = set()
         if created_at and created_at == self._evicted_floor_ts and eid:
             self._evicted_floor_ids.add(eid)
+        self._retire_id_locked(eid)
+
+    def _retire_id_locked(self, cid: str) -> None:
+        """Remember collapsed or replaced ids so they cannot resurrect after _known rotation."""
+        if not cid:
+            return
+        if cid in self._retired_ids:
+            self._retired_ids.move_to_end(cid)
+            return
+        self._retired_ids[cid] = None
+        cap = max(self._max_nodes * 4, 1000)
+        while len(self._retired_ids) > cap:
+            self._retired_ids.popitem(last=False)
 
     def _force_cap_locked(self) -> dict[str, Any]:
         """Fail-closed oldest-first trim so node_count cannot stay above max_nodes."""
@@ -315,11 +342,13 @@ class CortexStore:
                         old_id = str(nodes[prev_i].get("id") or "")
                         if old_id:
                             deduped_ids.append(old_id)
+                            self._retire_id_locked(old_id)
                         best_by_sig[sig] = i
                     else:
                         old_id = str(n.get("id") or "")
                         if old_id:
                             deduped_ids.append(old_id)
+                            self._retire_id_locked(old_id)
 
             kept_indices = sorted(best_by_sig.values())
             for sig, keep_i in best_by_sig.items():
@@ -393,6 +422,8 @@ class CortexStore:
         with self._lock:
             if cid in self._by_id:
                 return False
+            if cid in self._retired_ids:
+                return False
             nodes = self._cortex.get("nodes")
             if nodes is None:
                 nodes = []
@@ -401,13 +432,16 @@ class CortexStore:
             incoming_ts = str(node.get("created_at") or "")
             incoming_count = max(1, int(node.get("repeat_count") or 1))
 
-            # Collapse duplicate content in-place, keeping the newest entry + repeat_count.
+            # Collapse duplicate content in-place. Replace the kept id only when the
+            # incoming timestamp is strictly newer; equal second-resolution stamps
+            # keep the current id so an older sibling cannot rewrite the window.
             existing_idx = self._by_content.get(sig)
             if existing_idx is not None and 0 <= existing_idx < len(nodes):
                 existing = nodes[existing_idx]
                 old_id = str(existing.get("id") or "")
                 merged_count = max(1, int(existing.get("repeat_count") or 1)) + incoming_count
-                if incoming_ts >= str(existing.get("created_at") or ""):
+                existing_ts = str(existing.get("created_at") or "")
+                if incoming_ts > existing_ts:
                     replacement = dict(node)
                     replacement["i"] = existing_idx
                     replacement["repeat_count"] = merged_count
@@ -417,8 +451,10 @@ class CortexStore:
                     self._texts[existing_idx] = full_text
                     self._by_id.pop(old_id, None)
                     self._by_id[cid] = existing_idx
+                    self._retire_id_locked(old_id)
                 else:
                     existing["repeat_count"] = merged_count
+                    self._retire_id_locked(cid)
                 self._deduped_total += 1
                 self._revision += 1
                 self._cortex["built_at"] = _utc_now()

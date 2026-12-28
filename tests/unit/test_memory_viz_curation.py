@@ -354,6 +354,109 @@ class TestWatcherCurationAndBoundedKnown(unittest.TestCase):
         self.assertNotIn("b0", kept)
         self.assertIsNone(store.get_node("b0"))
 
+    def test_same_second_dedupe_sibling_does_not_replace_kept_id_after_known_rotation(self):
+        store = CortexStore(max_nodes=3)
+        same = "identical same-second memory body"
+        live = {
+            "docs": [
+                _make_doc("a", same, created_at="2026-12-28T15:00:00Z"),
+                _make_doc("c", same, created_at="2026-12-28T15:00:00Z"),
+            ]
+        }
+        for doc in live["docs"]:
+            node, vec, text = chunk_doc_to_node(doc, index=0)
+            store.add_node(node, vec, text)
+
+        def fake_fetch(*, limit=200, since_created_at=None, exclude_ids=None):
+            skip = exclude_ids or set()
+            out = []
+            for d in reversed(live["docs"]):
+                if since_created_at and d["created_at"] <= since_created_at:
+                    continue
+                if d["chunk_id"] in skip:
+                    continue
+                out.append(d)
+                if len(out) >= limit:
+                    break
+            return out
+
+        w = MemoryWatcher(
+            store,
+            poll_sec=60,
+            fetch_fn=fake_fetch,
+            broadcast_fn=lambda ev: 1,
+            max_known=2,
+        )
+        w.seed_known_from_store()
+        kept_before = [n["id"] for n in store.public_cortex()["nodes"]]
+        self.assertEqual(store.node_count, 1)
+        self.assertEqual(len(kept_before), 1)
+        kept_id = kept_before[0]
+        self.assertIn(kept_id, {"a", "c"})
+        sibling = "c" if kept_id == "a" else "a"
+        self.assertTrue(store.is_retired_id(sibling))
+
+        w._known.clear()
+        w.poll_once()
+        kept_after = [n["id"] for n in store.public_cortex()["nodes"]]
+        self.assertEqual(store.node_count, 1)
+        self.assertEqual(kept_after, [kept_id])
+        self.assertIsNotNone(store.get_node(kept_id))
+        self.assertIsNone(store.get_node(sibling))
+        self.assertLessEqual(len(store.retired_ids), max(store.max_nodes * 4, 1000))
+
+    def test_resurrected_same_second_sibling_does_not_displace_unique_node(self):
+        store = CortexStore(max_nodes=2)
+        dup = "duplicate same-second body"
+        live = {
+            "docs": [
+                _make_doc("a", dup, created_at="2026-12-28T15:00:00Z"),
+                _make_doc("b", "unique body B", created_at="2026-12-28T15:00:00Z"),
+                _make_doc("c", dup, created_at="2026-12-28T15:00:00Z"),
+                _make_doc("d", "unique body D", created_at="2026-12-28T15:00:00Z"),
+            ]
+        }
+        for doc in live["docs"]:
+            node, vec, text = chunk_doc_to_node(doc, index=0)
+            store.add_node(node, vec, text)
+
+        def fake_fetch(*, limit=200, since_created_at=None, exclude_ids=None):
+            skip = exclude_ids or set()
+            out = []
+            for d in reversed(live["docs"]):
+                if since_created_at and d["created_at"] <= since_created_at:
+                    continue
+                if d["chunk_id"] in skip:
+                    continue
+                out.append(d)
+                if len(out) >= limit:
+                    break
+            return out
+
+        w = MemoryWatcher(
+            store,
+            poll_sec=60,
+            fetch_fn=fake_fetch,
+            broadcast_fn=lambda ev: 1,
+            max_known=2,
+        )
+        w.seed_known_from_store()
+        kept_before = sorted(n["id"] for n in store.public_cortex()["nodes"])
+        self.assertEqual(store.node_count, 2)
+        self.assertIn("b", kept_before)
+        self.assertIn("d", kept_before)
+
+        w._known.clear()
+        w.poll_once()
+        kept_after = sorted(n["id"] for n in store.public_cortex()["nodes"])
+        self.assertEqual(store.node_count, 2)
+        self.assertEqual(kept_after, kept_before)
+        self.assertIsNotNone(store.get_node("b"))
+        self.assertIsNotNone(store.get_node("d"))
+        self.assertIsNone(store.get_node("a"))
+        self.assertIsNone(store.get_node("c"))
+        self.assertLessEqual(store.node_count, store.max_nodes)
+
 
 class TestLiveUiFollowsCappedSnapshot(unittest.TestCase):
     def test_watcher_broadcasts_cortex_sync_after_eviction(self):

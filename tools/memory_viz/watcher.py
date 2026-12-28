@@ -88,6 +88,8 @@ class MemoryWatcher:
         stay blocked; ids evicted at the floor second stay blocked by id.
         """
         self._sync_floor()
+        if cid and self.store.is_retired_id(cid):
+            return True
         if created_at and self._evicted_floor_ts:
             if created_at < self._evicted_floor_ts:
                 return True
