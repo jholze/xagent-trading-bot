@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 import os
 import shutil
+import threading
 import warnings
 
 from core.net_cashflow import row_counts_for_replay
 from logger import log
+
+# Replay snapshot cache: same orders + capital + fee config → same positions.
+# Exit-radar reloads the book every refresh; recomputing the cash-aware replay
+# when the blob has not changed is wasted CPU and does not change amounts.
+_REPLAY_SNAPSHOT_CACHE: dict[tuple[str, str], tuple[str, dict]] = {}
+_REPLAY_SNAPSHOT_LOCK = threading.Lock()
 
 _RECONCILE_RECENT_HIGHS_WARNED = False
 _RECONCILE_PEAK_AMOUNTS_WARNED = False
@@ -92,6 +102,89 @@ def _reset_position_cycle(pos: dict, *, amount: float, price: float, trade_ts: s
     pos["first_buy_at"] = trade_ts
 
 
+def _replay_order_stamp(order: dict) -> tuple:
+    """Stable stamp of one replay row: identity, fill, fees, timestamps."""
+    execution = order.get("execution") if isinstance(order.get("execution"), dict) else {}
+    request = order.get("request") if isinstance(order.get("request"), dict) else {}
+    stamps = order.get("timestamps") if isinstance(order.get("timestamps"), dict) else {}
+    return (
+        str(order.get("order_id") or order.get("id") or ""),
+        str(order.get("status") or ""),
+        str(order.get("side") or ""),
+        str(order.get("symbol") or ""),
+        str(order.get("timeframe") or ""),
+        str(order.get("source") or ""),
+        str(order.get("signal") or ""),
+        order.get("pnl"),
+        execution.get("price"),
+        execution.get("amount"),
+        execution.get("usdt"),
+        execution.get("filled_qty_gross"),
+        execution.get("fee_usdt"),
+        request.get("price"),
+        request.get("amount"),
+        request.get("usdt"),
+        stamps.get("created"),
+        stamps.get("filled"),
+        stamps.get("updated"),
+    )
+
+
+def _replay_orders_fingerprint(
+    orders: list,
+    initial: float,
+    cfg: dict | None,
+) -> str:
+    """Fingerprint of the inputs that change a cash-aware replay.
+
+    Includes the last counting order id and updated_at, plus every counting
+    row, so an in-place fill of an older order still invalidates the cache.
+    """
+    last_id = ""
+    last_updated = ""
+    if orders:
+        last = orders[-1] if isinstance(orders[-1], dict) else {}
+        last_id = str(last.get("order_id") or last.get("id") or "")
+        stamps = last.get("timestamps") if isinstance(last.get("timestamps"), dict) else {}
+        last_updated = str(
+            stamps.get("updated") or stamps.get("filled") or stamps.get("created") or ""
+        )
+    costs = {}
+    if isinstance(cfg, dict) and isinstance(cfg.get("costs"), dict):
+        costs = cfg.get("costs") or {}
+    payload = {
+        "initial": float(initial),
+        "costs": costs,
+        "n": len(orders),
+        "last_id": last_id,
+        "last_updated": last_updated,
+        "rows": [_replay_order_stamp(o) for o in orders if isinstance(o, dict)],
+    }
+    blob = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def reset_replay_snapshot_cache_for_tests() -> None:
+    """Drop memoized order-replay snapshots (pytest isolation)."""
+    with _REPLAY_SNAPSHOT_LOCK:
+        _REPLAY_SNAPSHOT_CACHE.clear()
+
+
+def _cached_replay_snapshot(cache_key: tuple[str, str], fingerprint: str) -> dict | None:
+    with _REPLAY_SNAPSHOT_LOCK:
+        hit = _REPLAY_SNAPSHOT_CACHE.get(cache_key)
+        if hit is None or hit[0] != fingerprint:
+            return None
+        return copy.deepcopy(hit[1])
+
+
+def _store_replay_snapshot(
+    cache_key: tuple[str, str], fingerprint: str, snapshot: dict
+) -> None:
+    with _REPLAY_SNAPSHOT_LOCK:
+        _REPLAY_SNAPSHOT_CACHE[cache_key] = (fingerprint, copy.deepcopy(snapshot))
+
+
 def _build_positions_snapshot_from_orders(
     scope: str,
     tenant_id: str | None = None,
@@ -99,6 +192,7 @@ def _build_positions_snapshot_from_orders(
     """Derive position state from cash-aware replay (same filter as Sim USDT)."""
     from core.portfolio_baseline import initial_capital
     from core.sim_ledger_replay import replay_simulated_ledger
+    from core.tenant_context import resolve_tenant_id
     from data_manager import get_config, load_orders
 
     cfg = get_config(tenant_id)
@@ -108,10 +202,16 @@ def _build_positions_snapshot_from_orders(
         if row_counts_for_replay(o)
     ]
     initial = initial_capital(scope=scope, config=cfg)
+    cache_key = (resolve_tenant_id(tenant_id), str(scope))
+    fingerprint = _replay_orders_fingerprint(orders, initial, cfg if isinstance(cfg, dict) else None)
+    cached = _cached_replay_snapshot(cache_key, fingerprint)
+    if cached is not None:
+        return cached
     snapshot = dict(
         replay_simulated_ledger(orders, initial, config=cfg, tenant_id=tenant_id)["positions"]
     )
     _reconcile_ladder_steps_in_snapshot(snapshot)
+    _store_replay_snapshot(cache_key, fingerprint, snapshot)
     return snapshot
 
 

@@ -581,6 +581,18 @@ def _reset_leaky_module_globals() -> None:
         reset_writer_lease_for_tests()
     except Exception:
         pass
+    try:
+        from services.ledger_sync import reset_replay_snapshot_cache_for_tests
+
+        reset_replay_snapshot_cache_for_tests()
+    except Exception:
+        pass
+    try:
+        from strategies.positions import reset_k3_warning_state_for_tests
+
+        reset_k3_warning_state_for_tests()
+    except Exception:
+        pass
 
 
 @pytest.fixture(autouse=True)

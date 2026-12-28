@@ -726,6 +726,33 @@ def _opening_window(snap: dict) -> tuple[object, object]:
     return created, filled
 
 
+_K3_WARN_LAST: dict[tuple[str, str], str] = {}
+_K3_WARN_LOCK = threading.Lock()
+
+
+def reset_k3_warning_state_for_tests() -> None:
+    """Drop de-duplicated k3 warning memory (pytest isolation)."""
+    with _K3_WARN_LOCK:
+        _K3_WARN_LAST.clear()
+
+
+def _log_k3_warning_once(tenant_id: str, lot_key: str, warn: str | None) -> None:
+    """Log a k3 WARNING once per tenant/lot until the warning text changes."""
+    key = (str(tenant_id or ""), str(lot_key or ""))
+    with _K3_WARN_LOCK:
+        previous = _K3_WARN_LAST.get(key)
+        if not warn:
+            _K3_WARN_LAST.pop(key, None)
+            should_log = False
+        elif previous == warn:
+            should_log = False
+        else:
+            _K3_WARN_LAST[key] = warn
+            should_log = True
+    if should_log:
+        log(warn, "WARNING")
+
+
 def k3_cycle_status(
     snap: dict,
     cached: dict,
@@ -848,8 +875,7 @@ def derive_positions_from_orders_and_cache(
         cycle_change, warn = k3_cycle_status(
             snap, cached, lot_key=str(key), tenant_id=tid
         )
-        if warn:
-            log(warn, "WARNING")
+        _log_k3_warning_once(tid, str(key), warn)
         # K3.2: a flat/dust cache lot stays only when this is still its cycle.
         if key in cache_positions and _cached_lot_stays_flat(cached) and not cycle_change:
             kept = dict(cached)
@@ -1048,6 +1074,13 @@ def reset_all_position_stores_for_tests() -> None:
         _flush_unknown_logged.clear()
         _active_key_var.set((DEFAULT_TENANT, "paper"))
         _open_positions_count = 0
+    reset_k3_warning_state_for_tests()
+    try:
+        from services.ledger_sync import reset_replay_snapshot_cache_for_tests
+
+        reset_replay_snapshot_cache_for_tests()
+    except Exception as exc:
+        log(f"replay snapshot cache reset failed: {exc}", "WARNING")
 
 
 def _retarget_flush_mirror() -> None:
