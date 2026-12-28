@@ -102,63 +102,22 @@ def _reset_position_cycle(pos: dict, *, amount: float, price: float, trade_ts: s
     pos["first_buy_at"] = trade_ts
 
 
-def _replay_order_stamp(order: dict) -> tuple:
-    """Stable stamp of one replay row: identity, fill, fees, timestamps."""
-    execution = order.get("execution") if isinstance(order.get("execution"), dict) else {}
-    request = order.get("request") if isinstance(order.get("request"), dict) else {}
-    stamps = order.get("timestamps") if isinstance(order.get("timestamps"), dict) else {}
-    return (
-        str(order.get("order_id") or order.get("id") or ""),
-        str(order.get("status") or ""),
-        str(order.get("side") or ""),
-        str(order.get("symbol") or ""),
-        str(order.get("timeframe") or ""),
-        str(order.get("source") or ""),
-        str(order.get("signal") or ""),
-        order.get("pnl"),
-        execution.get("price"),
-        execution.get("amount"),
-        execution.get("usdt"),
-        execution.get("filled_qty_gross"),
-        execution.get("fee_usdt"),
-        request.get("price"),
-        request.get("amount"),
-        request.get("usdt"),
-        stamps.get("created"),
-        stamps.get("filled"),
-        stamps.get("updated"),
-    )
-
-
 def _replay_orders_fingerprint(
     orders: list,
     initial: float,
     cfg: dict | None,
 ) -> str:
-    """Fingerprint of the inputs that change a cash-aware replay.
+    """Fingerprint of every input that can change a cash-aware replay.
 
-    Includes the last counting order id and updated_at, plus every counting
-    row, so an in-place fill of an older order still invalidates the cache.
+    The counting-order documents are hashed in full, including identity
+    fields used by ``select_replay_rows``, F7 basis flags, ``order_type``,
+    short leverage, fees, and timestamps. A partial stamp missed those
+    inputs and could serve a stale amount or average entry.
     """
-    last_id = ""
-    last_updated = ""
-    if orders:
-        last = orders[-1] if isinstance(orders[-1], dict) else {}
-        last_id = str(last.get("order_id") or last.get("id") or "")
-        stamps = last.get("timestamps") if isinstance(last.get("timestamps"), dict) else {}
-        last_updated = str(
-            stamps.get("updated") or stamps.get("filled") or stamps.get("created") or ""
-        )
-    costs = {}
-    if isinstance(cfg, dict) and isinstance(cfg.get("costs"), dict):
-        costs = cfg.get("costs") or {}
     payload = {
         "initial": float(initial),
-        "costs": costs,
-        "n": len(orders),
-        "last_id": last_id,
-        "last_updated": last_updated,
-        "rows": [_replay_order_stamp(o) for o in orders if isinstance(o, dict)],
+        "config": cfg if isinstance(cfg, dict) else {},
+        "rows": [o for o in orders if isinstance(o, dict)],
     }
     blob = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()

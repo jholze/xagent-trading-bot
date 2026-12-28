@@ -2,6 +2,19 @@
 
 Rev 1, 2026-12-28. Frozen before the build.
 
+Rev 2, 2026-12-28. The memo fingerprint hashes every counting-order
+document and the tenant config, not a partial stamp. AC2 also covers
+`execution.fee_unknown`, `order_type`, short leverage on the order,
+request, and execution, and partial-collapse identity
+(`exchange_order_id`, `id`, `client_order_id`) with `timestamps.updated`
+left unchanged. Acceptance:
+`test_fee_unknown_flip_invalidates_replay_cache`,
+`test_order_type_change_invalidates_replay_cache`,
+`test_short_leverage_change_invalidates_replay_cache`,
+`test_exchange_order_id_change_invalidates_partial_collapse`,
+`test_ledger_identity_change_invalidates_partial_collapse`.
+Rev 1 stays in force for AC1 and AC3–AC6.
+
 Paper only. No change to TP, stop, trailing, or holding-time decisions.
 
 ## Problem

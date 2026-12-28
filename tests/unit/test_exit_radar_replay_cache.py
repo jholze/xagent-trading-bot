@@ -125,9 +125,11 @@ def _eval_row(lot: dict, price: float) -> dict:
     return evaluate_position(pos, price)
 
 
-def _uncached_snapshot(orders):
+def _uncached_snapshot(orders, *, initial=100000.0, config=None):
     snap = dict(
-        replay_simulated_ledger(orders, 100000.0, config={}, tenant_id=TENANT)["positions"]
+        replay_simulated_ledger(
+            orders, initial, config=config if config is not None else {}, tenant_id=TENANT
+        )["positions"]
     )
     _reconcile_ladder_steps_in_snapshot(snap)
     return snap
@@ -285,3 +287,178 @@ def test_k3_warning_logs_once_until_state_changes(orders_box):
             if call.args and "k3 cache newer than replay" in str(call.args[0])
         ]
         assert len(warnings) == 2
+
+
+def _f7_buy():
+    row = _buy("f7", 1.0, 10.0, "2026-12-11T12:40:05", created="2026-12-11T12:39:40")
+    row["order_type"] = "market"
+    row["execution"]["filled_qty_gross"] = 10.0
+    row["execution"]["fee_unknown"] = False
+    return row
+
+
+def _assert_cached_matches_fresh(orders, *, initial=100000.0, config=None):
+    cached = _build_positions_snapshot_from_orders(SCOPE, tenant_id=TENANT)
+    fresh = _uncached_snapshot(orders, initial=initial, config=config)
+    assert _without_rebuild_clock(cached) == _without_rebuild_clock(fresh)
+    return cached
+
+
+def test_fee_unknown_flip_invalidates_replay_cache():
+    reset_replay_snapshot_cache_for_tests()
+    orders = [_f7_buy()]
+    cfg = {"costs": {}}
+    with patch(
+        "data_manager.load_orders",
+        side_effect=lambda scope, tenant_id=None: {"orders": list(orders)},
+    ), patch("data_manager.get_config", return_value=cfg), patch(
+        "core.portfolio_baseline.initial_capital", return_value=100000.0
+    ):
+        before = _build_positions_snapshot_from_orders(SCOPE, tenant_id=TENANT)
+        orders[0]["execution"]["fee_unknown"] = True
+        after = _assert_cached_matches_fresh(orders, config=cfg)
+        assert after[LOT]["average_entry"] != before[LOT]["average_entry"]
+    reset_replay_snapshot_cache_for_tests()
+
+
+def test_order_type_change_invalidates_replay_cache():
+    reset_replay_snapshot_cache_for_tests()
+    orders = [_f7_buy()]
+    orders[0]["execution"]["fee_unknown"] = True
+    # Fixture fees: maker and taker differ so order_type changes F7 basis.
+    cfg = {
+        "costs": {
+            "fee_source": "config",
+            "gate": {
+                "spot": {
+                    "fee_maker_pct": 0.10,
+                    "fee_taker_pct": 0.20,
+                    "slippage_pct": 0.15,
+                    "fee_side_buy": "base",
+                    "fee_side_sell": "quote",
+                }
+            },
+        }
+    }
+    with patch(
+        "data_manager.load_orders",
+        side_effect=lambda scope, tenant_id=None: {"orders": list(orders)},
+    ), patch("data_manager.get_config", return_value=cfg), patch(
+        "core.portfolio_baseline.initial_capital", return_value=100000.0
+    ):
+        before = _build_positions_snapshot_from_orders(SCOPE, tenant_id=TENANT)
+        orders[0]["order_type"] = "limit"
+        after = _assert_cached_matches_fresh(orders, config=cfg)
+        assert after[LOT]["average_entry"] != before[LOT]["average_entry"]
+    reset_replay_snapshot_cache_for_tests()
+
+
+def _short_then_buy(*, leverage_where):
+    short = {
+        "order_id": "sh1",
+        "id": "id-sh1",
+        "client_order_id": "cl-sh1",
+        "status": "filled",
+        "side": "short",
+        "symbol": "SSS/USDT",
+        "timeframe": "1h",
+        "source": "manual",
+        "signal": "SHORT",
+        "execution": {"price": 1.0, "amount": 10.0, "usdt": 10.0},
+        "request": {"price": 1.0, "amount": 10.0, "usdt": 10.0},
+        "timestamps": {
+            "created": "2026-12-11T12:00:00",
+            "filled": "2026-12-11T12:00:00",
+            "updated": "2026-12-11T12:00:00",
+        },
+    }
+    if leverage_where == "order":
+        short["leverage"] = 2
+    elif leverage_where == "request":
+        short["request"]["leverage"] = 2
+    else:
+        short["execution"]["leverage"] = 2
+    buy = _buy("b-after", 1.0, 6.0, "2026-12-11T13:00:00")
+    buy["symbol"] = "BBB/USDT"
+    return [short, buy]
+
+
+@pytest.mark.parametrize("leverage_where", ["order", "request", "execution"])
+def test_short_leverage_change_invalidates_replay_cache(leverage_where):
+    reset_replay_snapshot_cache_for_tests()
+    orders = _short_then_buy(leverage_where=leverage_where)
+    cfg = {"costs": {}}
+    with patch(
+        "data_manager.load_orders",
+        side_effect=lambda scope, tenant_id=None: {"orders": list(orders)},
+    ), patch("data_manager.get_config", return_value=cfg), patch(
+        "core.portfolio_baseline.initial_capital", return_value=12.0
+    ):
+        before = _build_positions_snapshot_from_orders(SCOPE, tenant_id=TENANT)
+        assert "BBB_USDT_1h" in before
+        if leverage_where == "order":
+            orders[0]["leverage"] = 1
+        elif leverage_where == "request":
+            orders[0]["request"]["leverage"] = 1
+        else:
+            orders[0]["execution"]["leverage"] = 1
+        after = _assert_cached_matches_fresh(orders, initial=12.0, config=cfg)
+        assert "BBB_USDT_1h" not in after
+        assert before["BBB_USDT_1h"]["amount"] == 6.0
+    reset_replay_snapshot_cache_for_tests()
+
+
+def test_exchange_order_id_change_invalidates_partial_collapse():
+    reset_replay_snapshot_cache_for_tests()
+    partial = _buy("p1", 1.0, 10.0, "2026-12-11T12:40:05")
+    partial["status"] = "partially_filled"
+    partial["exchange_order_id"] = "ex-1"
+    filled = _buy("p1-filled", 1.0, 10.0, "2026-12-11T12:41:00")
+    filled["exchange_order_id"] = "ex-1"
+    orders = [partial, filled]
+    cfg = {"costs": {}}
+    with patch(
+        "data_manager.load_orders",
+        side_effect=lambda scope, tenant_id=None: {"orders": list(orders)},
+    ), patch("data_manager.get_config", return_value=cfg), patch(
+        "core.portfolio_baseline.initial_capital", return_value=100000.0
+    ):
+        before = _build_positions_snapshot_from_orders(SCOPE, tenant_id=TENANT)
+        assert before[LOT]["amount"] == 10.0
+        orders[1]["exchange_order_id"] = "ex-2"
+        after = _assert_cached_matches_fresh(orders, config=cfg)
+        assert after[LOT]["amount"] == 20.0
+    reset_replay_snapshot_cache_for_tests()
+
+
+@pytest.mark.parametrize("field,new_value", [("id", "id-2"), ("client_order_id", "cl-2")])
+def test_ledger_identity_change_invalidates_partial_collapse(field, new_value):
+    reset_replay_snapshot_cache_for_tests()
+    partial = _buy("same-oid", 1.0, 10.0, "2026-12-11T12:40:05")
+    partial["status"] = "partially_filled"
+    partial["id"] = "id-1"
+    partial["client_order_id"] = "cl-1"
+    filled = _buy("same-oid", 1.0, 10.0, "2026-12-11T12:41:00")
+    filled["id"] = "id-1"
+    filled["client_order_id"] = "cl-1"
+    orders = [partial, filled]
+    cfg = {"costs": {}}
+    with patch(
+        "data_manager.load_orders",
+        side_effect=lambda scope, tenant_id=None: {"orders": list(orders)},
+    ), patch("data_manager.get_config", return_value=cfg), patch(
+        "core.portfolio_baseline.initial_capital", return_value=100000.0
+    ):
+        before = _build_positions_snapshot_from_orders(SCOPE, tenant_id=TENANT)
+        # Same order_id stays set; only the secondary identity changes.
+        orders[1][field] = new_value
+        after = _assert_cached_matches_fresh(orders, config=cfg)
+        # Identity preference is id, then order_id, then client_order_id.
+        # Changing id splits the collapse. Changing client_order_id does not,
+        # because id still matches. The snapshot must still match a fresh replay.
+        if field == "id":
+            assert before[LOT]["amount"] == 10.0
+            assert after[LOT]["amount"] == 20.0
+        else:
+            assert after[LOT]["amount"] == before[LOT]["amount"]
+    reset_replay_snapshot_cache_for_tests()
