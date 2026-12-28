@@ -4,6 +4,7 @@
 import { CortexScene } from "./scene.js";
 import { GraphScene } from "./scene_graph.js";
 import { Hud } from "./hud.js";
+import { clientNeedsSnapshot, cortexHitIndices } from "./snapshot_sync.js";
 
 const cortexCanvas = document.getElementById("cortex-canvas");
 const graphCanvas = document.getElementById("graph-canvas");
@@ -12,10 +13,15 @@ const graph = new GraphScene(graphCanvas);
 
 let mode = "cortex"; // cortex | graph
 let lastHitScores = new Map();
+let lastHitIds = [];
 let cortexNodes = [];
+let cortexRevision = 0;
+let cortexMaxNodes = 0;
 let graphData = { nodes: [], links: [] };
 let ws = null;
 let wsRetry = 0;
+let wsOpenedOnce = false;
+let snapshotReload = Promise.resolve();
 
 const hud = new Hud({
   onQuery: runQuery,
@@ -23,6 +29,7 @@ const hud = new Hud({
     cortex.clearHits();
     graph.clearHits();
     lastHitScores = new Map();
+    lastHitIds = [];
     hud.setStatus("hits cleared");
   },
   onResetView: () => {
@@ -130,14 +137,17 @@ async function runQuery(q, topK) {
     if (!res.ok) throw new Error(`query HTTP ${res.status}`);
     const data = await res.json();
     const hits = data.hits || [];
-    const indices = data.indices || hits.map((h) => h.i);
-    lastHitScores = new Map(hits.map((h) => [h.i, h.score]));
     const ids = hits.map((h) => h.id);
+    const indices = cortexHitIndices(cortexNodes, hits, data.indices || hits.map((h) => h.i));
+    lastHitIds = ids;
+    lastHitScores = new Map(
+      hits.map((h, idx) => [indices[idx] != null ? indices[idx] : h.i, h.score])
+    );
     if (mode === "graph") {
       graph.highlightByIds(ids);
     } else {
       cortex.setHits(indices);
-      if (hits[0]) cortex.selectIndex(hits[0].i);
+      if (indices.length) cortex.selectIndex(indices[0]);
     }
     hud.setHits(hits);
     hud.setStatus(
@@ -162,10 +172,43 @@ async function loadGraph() {
       `GRAPH · ${st.node_count || 0} nodes · ${st.link_count || 0} links · live`
     );
     hud.setGraphStats(st);
+    if (lastHitIds.length) graph.highlightByIds(lastHitIds);
   } catch (e) {
     hud.toast("graph load failed");
     console.error(e);
   }
+}
+
+function applyCortexPayload(cortexPayload) {
+  cortexNodes = cortexPayload.nodes || [];
+  cortexRevision = Number(cortexPayload.revision || 0);
+  cortexMaxNodes = Number(cortexPayload.max_nodes || cortexMaxNodes || 0);
+  cortex.setNodes(cortexNodes);
+  if (lastHitIds.length) {
+    const indices = cortexHitIndices(
+      cortexNodes,
+      lastHitIds.map((id) => ({ id })),
+      []
+    );
+    cortex.setHits(indices);
+  }
+}
+
+async function reloadCappedSnapshot() {
+  const cortexPayload = await fetch("/api/cortex").then((r) => r.json());
+  applyCortexPayload(cortexPayload);
+  await loadGraph().catch(() => {});
+  hud.setStatus(
+    `${mode.toUpperCase()} · ${cortexNodes.length} nodes · synced`
+  );
+  return cortexPayload;
+}
+
+function queueSnapshotReload() {
+  snapshotReload = snapshotReload.then(() => reloadCappedSnapshot()).catch((e) => {
+    console.error(e);
+  });
+  return snapshotReload;
 }
 
 function connectWs() {
@@ -184,6 +227,8 @@ function connectWs() {
       el.classList.add("on");
       el.title = "WebSocket live";
     }
+    if (wsOpenedOnce) queueSnapshotReload();
+    wsOpenedOnce = true;
   };
   ws.onclose = () => {
     const el = document.getElementById("ws-dot");
@@ -203,11 +248,31 @@ function connectWs() {
       return;
     }
     if (!msg || !msg.type || msg.type === "hello" || msg.type === "ping") return;
+    if (msg.type === "cortex_sync") {
+      queueSnapshotReload();
+      return;
+    }
     if (msg.type === "nodes_added" && Array.isArray(msg.nodes) && msg.nodes.length) {
       const existing = new Set(cortexNodes.map((n) => n.id));
       const fresh = msg.nodes.filter((n) => n && n.id && !existing.has(n.id));
+      if (
+        clientNeedsSnapshot({
+          messageType: msg.type,
+          clientCount: cortexNodes.length,
+          clientRevision: cortexRevision,
+          clientMaxNodes: cortexMaxNodes,
+          incomingCount: fresh.length,
+          serverNodeCount: msg.node_count,
+          serverRevision: msg.revision,
+          serverMaxNodes: msg.max_nodes,
+        })
+      ) {
+        queueSnapshotReload();
+        return;
+      }
       if (!fresh.length) return;
       cortexNodes = cortexNodes.concat(fresh);
+      if (msg.revision != null) cortexRevision = Number(msg.revision);
       // flash only — no detail drawer
       cortex.appendNodes(fresh);
       graph.appendNodes(fresh, msg.links || []);
@@ -236,11 +301,10 @@ async function boot() {
     }
     const health = await fetch("/api/health").then((r) => r.json());
     const cortexPayload = await fetch("/api/cortex").then((r) => r.json());
-    cortexNodes = cortexPayload.nodes || [];
+    applyCortexPayload(cortexPayload);
     const lobes = (cortexPayload.lobes || []).map((L) => L.id);
     cortex.setAllLobes(lobes);
     graph.setAllLobes(lobes);
-    cortex.setNodes(cortexNodes);
     cortex.start();
     graph.start();
     hud.bindCortex({ ...cortexPayload, ...health });

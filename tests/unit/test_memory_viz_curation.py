@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import threading
+import time
 import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
 
 from tools.memory_viz.mongo_source import chunk_doc_to_node
@@ -240,6 +243,276 @@ class TestWatcherCurationAndBoundedKnown(unittest.TestCase):
         self.assertIsNotNone(kept)
         self.assertEqual(kept["repeat_count"], 3)
         self.assertLessEqual(len(added), 1)
+
+    def test_same_second_burst_after_floor_keeps_new_ids_and_cap(self):
+        store = CortexStore(max_nodes=3)
+        seed = [
+            _make_doc("a", "seed A", created_at="2026-12-28T10:00:00Z"),
+            _make_doc("b", "seed B", created_at="2026-12-28T10:00:01Z"),
+            _make_doc("c", "seed C", created_at="2026-12-28T10:00:01Z"),
+        ]
+        live = {"docs": list(seed)}
+        for doc in seed:
+            node, vec, text = chunk_doc_to_node(doc, index=0)
+            self.assertTrue(store.add_node(node, vec, text))
+
+        def fake_fetch(*, limit=200, since_created_at=None, exclude_ids=None):
+            skip = exclude_ids or set()
+            out = []
+            for d in reversed(live["docs"]):
+                if since_created_at and d["created_at"] <= since_created_at:
+                    continue
+                if d["chunk_id"] in skip:
+                    continue
+                out.append(d)
+                if len(out) >= limit:
+                    break
+            return out
+
+        w = MemoryWatcher(
+            store,
+            poll_sec=60,
+            fetch_fn=fake_fetch,
+            broadcast_fn=lambda ev: 1,
+            max_known=20,
+        )
+        w.seed_known_from_store()
+        self.assertEqual(sorted(n["id"] for n in store.public_cortex()["nodes"]), ["a", "b", "c"])
+
+        live["docs"].append(_make_doc("d", "burst D", created_at="2026-12-28T10:00:01Z"))
+        w.poll_once()
+        self.assertEqual(sorted(n["id"] for n in store.public_cortex()["nodes"]), ["b", "c", "d"])
+        self.assertEqual(store.evicted_floor_ts, "2026-12-28T10:00:00Z")
+
+        live["docs"].append(_make_doc("e", "burst E", created_at="2026-12-28T10:00:01Z"))
+        w.poll_once()
+        self.assertEqual(sorted(n["id"] for n in store.public_cortex()["nodes"]), ["c", "d", "e"])
+        self.assertEqual(store.evicted_floor_ts, "2026-12-28T10:00:01Z")
+        self.assertIn("b", store.evicted_floor_ids)
+
+        live["docs"].append(_make_doc("f", "burst F", created_at="2026-12-28T10:00:01Z"))
+        w.poll_once()
+        kept = [n["id"] for n in store.public_cortex()["nodes"]]
+        self.assertEqual(store.node_count, 3)
+        self.assertEqual(sorted(kept), ["d", "e", "f"])
+        self.assertFalse(w._is_stale_evicted("2026-12-28T10:00:01Z", "f"))
+        self.assertTrue(w._is_stale_evicted("2026-12-28T10:00:01Z", "b"))
+        self.assertIsNone(store.get_node("b"))
+        self.assertIsNotNone(store.get_node("f"))
+
+        # Already-evicted same-second ids must not return after _known rotation.
+        w._known.clear()
+        w.poll_once()
+        self.assertEqual(sorted(n["id"] for n in store.public_cortex()["nodes"]), ["d", "e", "f"])
+        self.assertEqual(store.node_count, 3)
+
+    def test_same_second_window_accepts_newer_chunk_after_cap(self):
+        store = CortexStore(max_nodes=5)
+        live = {
+            "docs": [
+                _make_doc(f"b{k}", f"same second {k}", created_at="2026-12-28T11:00:00Z")
+                for k in range(5)
+            ]
+        }
+        for doc in live["docs"]:
+            node, vec, text = chunk_doc_to_node(doc, index=0)
+            self.assertTrue(store.add_node(node, vec, text))
+
+        def fake_fetch(*, limit=200, since_created_at=None, exclude_ids=None):
+            skip = exclude_ids or set()
+            out = []
+            for d in reversed(live["docs"]):
+                if since_created_at and d["created_at"] <= since_created_at:
+                    continue
+                if d["chunk_id"] in skip:
+                    continue
+                out.append(d)
+                if len(out) >= limit:
+                    break
+            return out
+
+        w = MemoryWatcher(
+            store,
+            poll_sec=60,
+            fetch_fn=fake_fetch,
+            broadcast_fn=lambda ev: 1,
+        )
+        w.seed_known_from_store()
+        self.assertEqual(store.node_count, 5)
+
+        live["docs"].append(_make_doc("b5", "same second 5", created_at="2026-12-28T11:00:00Z"))
+        w.poll_once()
+        self.assertEqual(store.node_count, 5)
+        self.assertIsNotNone(store.get_node("b5"))
+        self.assertEqual(store.evicted_floor_ts, "2026-12-28T11:00:00Z")
+
+        live["docs"].append(_make_doc("b6", "same second 6", created_at="2026-12-28T11:00:00Z"))
+        w.poll_once()
+        kept = [n["id"] for n in store.public_cortex()["nodes"]]
+        self.assertEqual(store.node_count, 5)
+        self.assertIn("b6", kept)
+        self.assertNotIn("b0", kept)
+        self.assertIsNone(store.get_node("b0"))
+
+
+class TestLiveUiFollowsCappedSnapshot(unittest.TestCase):
+    def test_watcher_broadcasts_cortex_sync_after_eviction(self):
+        store = CortexStore(max_nodes=3)
+        seed = [
+            _make_doc(f"n{k}", f"live snapshot {k}", created_at=f"2026-12-28T12:00:0{k}Z")
+            for k in range(3)
+        ]
+        live = {"docs": list(seed)}
+        for doc in seed:
+            node, vec, text = chunk_doc_to_node(doc, index=0)
+            self.assertTrue(store.add_node(node, vec, text))
+
+        def fake_fetch(*, limit=200, since_created_at=None, exclude_ids=None):
+            skip = exclude_ids or set()
+            out = []
+            for d in reversed(live["docs"]):
+                if since_created_at and d["created_at"] <= since_created_at:
+                    continue
+                if d["chunk_id"] in skip:
+                    continue
+                out.append(d)
+                if len(out) >= limit:
+                    break
+            return out
+
+        events = []
+        w = MemoryWatcher(
+            store,
+            poll_sec=60,
+            fetch_fn=fake_fetch,
+            broadcast_fn=lambda ev: events.append(ev) or 1,
+        )
+        w.seed_known_from_store()
+        live["docs"].append(
+            _make_doc("n3", "live snapshot 3", created_at="2026-12-28T12:00:03Z")
+        )
+        w.poll_once()
+        self.assertEqual(store.node_count, 3)
+        self.assertTrue(events)
+        self.assertEqual(events[-1]["type"], "cortex_sync")
+        self.assertEqual(events[-1]["node_count"], 3)
+        self.assertEqual(events[-1]["max_nodes"], 3)
+        pub = store.public_cortex()
+        self.assertEqual(pub["node_count"], 3)
+        self.assertEqual([n["i"] for n in pub["nodes"]], [0, 1, 2])
+        self.assertEqual(sorted(n["id"] for n in pub["nodes"]), ["n1", "n2", "n3"])
+        q = store.query("live snapshot 3", top_k=3)
+        self.assertTrue(all(0 <= i < 3 for i in q["indices"]))
+        hit_ids = {h["id"] for h in q["hits"]}
+        kept_ids = {n["id"] for n in pub["nodes"]}
+        self.assertTrue(hit_ids <= kept_ids)
+        self.assertLessEqual(pub["node_count"], pub["max_nodes"])
+
+    def test_snapshot_sync_helper_and_main_reload_contract(self):
+        root = Path(__file__).resolve().parents[2]
+        helper = root / "tools/memory_viz/static/js/snapshot_sync.js"
+        main_js = (root / "tools/memory_viz/static/js/main.js").read_text(encoding="utf-8")
+        self.assertIn("cortex_sync", main_js)
+        self.assertIn("/api/cortex", main_js)
+        self.assertIn("clientNeedsSnapshot", main_js)
+        script = """
+import { clientNeedsSnapshot, cortexHitIndices } from %s;
+const reload = clientNeedsSnapshot({
+  messageType: "nodes_added",
+  clientCount: 3,
+  clientRevision: 4,
+  clientMaxNodes: 3,
+  incomingCount: 1,
+  serverNodeCount: 3,
+  serverRevision: 6,
+  serverMaxNodes: 3,
+});
+const append = clientNeedsSnapshot({
+  messageType: "nodes_added",
+  clientCount: 2,
+  clientRevision: 2,
+  clientMaxNodes: 3,
+  incomingCount: 1,
+  serverNodeCount: 3,
+  serverRevision: 3,
+  serverMaxNodes: 3,
+});
+const sync = clientNeedsSnapshot({ messageType: "cortex_sync", clientCount: 3 });
+const mapped = cortexHitIndices(
+  [{ id: "keep", i: 0 }, { id: "new", i: 1 }],
+  [{ id: "new", i: 9 }],
+  [9],
+);
+if (!reload || append || !sync) {
+  throw new Error(JSON.stringify({ reload, append, sync }));
+}
+if (mapped.length !== 1 || mapped[0] !== 1) {
+  throw new Error("hit mapping " + JSON.stringify(mapped));
+}
+console.log("ok");
+""" % json.dumps(helper.as_uri())
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        self.assertIn("ok", proc.stdout)
+
+
+class TestCurationFailClosed(unittest.TestCase):
+    def test_curate_caps_when_vectors_are_shorter_than_nodes(self):
+        store = CortexStore(max_nodes=2)
+        docs = [
+            _make_doc(f"short_{k}", f"short vec {k}", created_at=f"2026-12-28T13:00:0{k}Z")
+            for k in range(5)
+        ]
+        nodes, vecs, texts = [], [], []
+        for i, d in enumerate(docs):
+            n, v, t = chunk_doc_to_node(d, index=i)
+            nodes.append(n)
+            vecs.append(v)
+            texts.append(t)
+        store._install({"nodes": nodes, "texts": texts, "demo": False}, vecs[:2], source="mongo")
+        self.assertLessEqual(store.node_count, 2)
+        self.assertEqual(len(store._vectors), store.node_count)
+        self.assertEqual(len(store._texts), store.node_count)
+
+        store._vectors = store._vectors[:1]
+        store._texts = store._texts[:1]
+        store._cortex["nodes"] = list(store._cortex.get("nodes") or []) + [
+            dict(nodes[3], id="extra_a"),
+            dict(nodes[4], id="extra_b"),
+        ]
+        result = store.curate()
+        self.assertLessEqual(store.node_count, 2)
+        self.assertLessEqual(result["node_count"], 2)
+        self.assertEqual(len(store.public_cortex()["nodes"]), store.node_count)
+
+    def test_watcher_loop_survives_curation_exception(self):
+        store = CortexStore(max_nodes=3)
+        w = MemoryWatcher(
+            store,
+            poll_sec=1,
+            fetch_fn=lambda **kwargs: [],
+            broadcast_fn=lambda ev: 1,
+        )
+
+        def boom():
+            raise RuntimeError("curate boom")
+
+        store.curate = boom  # type: ignore[method-assign]
+        w.start()
+        try:
+            deadline = time.time() + 3.0
+            while time.time() < deadline and w.polls < 1:
+                time.sleep(0.05)
+            self.assertGreaterEqual(w.polls, 1)
+            self.assertTrue(w._thread is not None and w._thread.is_alive())
+            self.assertIn("curate boom", w.last_error)
+        finally:
+            w.stop()
 
 
 class TestHttpEndpointsRespectCap(unittest.TestCase):

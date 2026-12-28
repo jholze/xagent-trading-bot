@@ -77,6 +77,7 @@ class CortexStore:
         self._curations_total = 0
         self._last_curated_at: str | None = None
         self._evicted_floor_ts = ""
+        self._evicted_floor_ids: set[str] = set()
 
     def add_listener(self, fn: Callable[[dict[str, Any]], None]) -> None:
         self._listeners.append(fn)
@@ -112,6 +113,11 @@ class CortexStore:
     def evicted_floor_ts(self) -> str:
         with self._lock:
             return self._evicted_floor_ts
+
+    @property
+    def evicted_floor_ids(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(self._evicted_floor_ids)
 
     @property
     def oldest_created_at(self) -> str:
@@ -166,6 +172,12 @@ class CortexStore:
         texts = list(cortex.get("texts") or [])
         while len(texts) < len(nodes):
             texts.append(str(nodes[len(texts)].get("preview") or ""))
+        if len(texts) > len(nodes):
+            texts = texts[: len(nodes)]
+        while len(vecs) < len(nodes):
+            vecs.append([])
+        if len(vecs) > len(nodes):
+            vecs = vecs[: len(nodes)]
         for i, n in enumerate(nodes):
             n["i"] = i
             n["repeat_count"] = max(1, int(n.get("repeat_count") or 1))
@@ -177,11 +189,70 @@ class CortexStore:
             self._texts = texts
             self._source = source
             self._evicted_floor_ts = ""
+            self._evicted_floor_ids = set()
             self._reindex_locked(nodes, vecs, texts)
             self._curate_locked(record_curation=False)
             self._revision += 1
             self._cortex["node_count"] = len(self._cortex.get("nodes") or [])
             self._cortex["source"] = source
+
+    def _align_sidecars_locked(self) -> None:
+        """Keep vectors/texts aligned with nodes so curation cannot fail open."""
+        nodes = self._cortex.get("nodes") or []
+        n = len(nodes)
+        if len(self._texts) < n:
+            for i in range(len(self._texts), n):
+                self._texts.append(str(nodes[i].get("preview") or ""))
+        elif len(self._texts) > n:
+            self._texts = self._texts[:n]
+        if len(self._vectors) < n:
+            self._vectors.extend([] for _ in range(n - len(self._vectors)))
+        elif len(self._vectors) > n:
+            self._vectors = self._vectors[:n]
+        self._cortex["texts"] = self._texts
+
+    def _note_evicted_locked(self, eid: str, created_at: str) -> None:
+        if created_at > self._evicted_floor_ts:
+            self._evicted_floor_ts = created_at
+            self._evicted_floor_ids = set()
+        if created_at and created_at == self._evicted_floor_ts and eid:
+            self._evicted_floor_ids.add(eid)
+
+    def _force_cap_locked(self) -> dict[str, Any]:
+        """Fail-closed oldest-first trim so node_count cannot stay above max_nodes."""
+        self._align_sidecars_locked()
+        nodes: list[dict[str, Any]] = list(self._cortex.get("nodes") or [])
+        evicted_ids: list[str] = []
+        if len(nodes) > self._max_nodes:
+            ranked_oldest = sorted(
+                range(len(nodes)),
+                key=lambda idx: (str(nodes[idx].get("created_at") or ""), idx),
+            )
+            drop_n = len(nodes) - self._max_nodes
+            drop_set = set(ranked_oldest[:drop_n])
+            for idx in ranked_oldest[:drop_n]:
+                eid = str(nodes[idx].get("id") or "")
+                if eid:
+                    evicted_ids.append(eid)
+                self._note_evicted_locked(eid, str(nodes[idx].get("created_at") or ""))
+            kept_indices = [idx for idx in range(len(nodes)) if idx not in drop_set]
+            old_to_new = {old_i: new_i for new_i, old_i in enumerate(kept_indices)}
+            new_nodes = [nodes[i] for i in kept_indices]
+            new_vectors = [self._vectors[i] for i in kept_indices]
+            new_texts = [self._texts[i] for i in kept_indices]
+            self._reindex_locked(new_nodes, new_vectors, new_texts, old_to_new=old_to_new)
+            self._evicted_total += len(evicted_ids)
+            self._revision += 1
+            self._cortex["built_at"] = _utc_now()
+        elif nodes:
+            self._reindex_locked(nodes, self._vectors, self._texts)
+        self._cortex["node_count"] = len(self._cortex.get("nodes") or [])
+        return {
+            "evicted_ids": evicted_ids,
+            "deduped_ids": [],
+            "node_count": len(self._cortex.get("nodes") or []),
+            "max_nodes": self._max_nodes,
+        }
 
     def _reindex_locked(
         self,
@@ -205,7 +276,8 @@ class CortexStore:
             cid = str(n.get("id") or "")
             if cid:
                 by_id[cid] = new_i
-            by_content[content_signature(n, texts[new_i])] = new_i
+            text = texts[new_i] if new_i < len(texts) else str(n.get("preview") or "")
+            by_content[content_signature(n, text)] = new_i
         self._cortex["nodes"] = nodes
         self._cortex["texts"] = texts
         self._cortex["node_count"] = len(nodes)
@@ -215,77 +287,87 @@ class CortexStore:
         self._by_content = by_content
 
     def _curate_locked(self, *, record_curation: bool = True) -> dict[str, Any]:
-        nodes: list[dict[str, Any]] = self._cortex.get("nodes") or []
-        vectors = self._vectors
-        texts = self._texts
-        deduped_ids: list[str] = []
-        evicted_ids: list[str] = []
+        try:
+            self._align_sidecars_locked()
+            nodes: list[dict[str, Any]] = self._cortex.get("nodes") or []
+            vectors = self._vectors
+            texts = self._texts
+            deduped_ids: list[str] = []
+            evicted_ids: list[str] = []
 
-        # 1. Deduplicate identical content signatures, keeping the newest entry.
-        best_by_sig: dict[tuple[str, str, str, str], int] = {}
-        count_by_sig: dict[tuple[str, str, str, str], int] = {}
-        for i, n in enumerate(nodes):
-            sig = content_signature(n, texts[i] if i < len(texts) else "")
-            cnt = max(1, int(n.get("repeat_count") or 1))
-            count_by_sig[sig] = count_by_sig.get(sig, 0) + cnt
-            prev_i = best_by_sig.get(sig)
-            if prev_i is None:
-                best_by_sig[sig] = i
-            else:
-                prev_key = (str(nodes[prev_i].get("created_at") or ""), prev_i)
-                curr_key = (str(n.get("created_at") or ""), i)
-                if curr_key >= prev_key:
-                    old_id = str(nodes[prev_i].get("id") or "")
-                    if old_id:
-                        deduped_ids.append(old_id)
+            # 1. Deduplicate identical content signatures, keeping the newest entry.
+            best_by_sig: dict[tuple[str, str, str, str], int] = {}
+            count_by_sig: dict[tuple[str, str, str, str], int] = {}
+            for i, n in enumerate(nodes):
+                sig = content_signature(n, texts[i] if i < len(texts) else "")
+                cnt = max(1, int(n.get("repeat_count") or 1))
+                count_by_sig[sig] = count_by_sig.get(sig, 0) + cnt
+                prev_i = best_by_sig.get(sig)
+                if prev_i is None:
                     best_by_sig[sig] = i
                 else:
-                    old_id = str(n.get("id") or "")
-                    if old_id:
-                        deduped_ids.append(old_id)
+                    prev_key = (str(nodes[prev_i].get("created_at") or ""), prev_i)
+                    curr_key = (str(n.get("created_at") or ""), i)
+                    if curr_key >= prev_key:
+                        old_id = str(nodes[prev_i].get("id") or "")
+                        if old_id:
+                            deduped_ids.append(old_id)
+                        best_by_sig[sig] = i
+                    else:
+                        old_id = str(n.get("id") or "")
+                        if old_id:
+                            deduped_ids.append(old_id)
 
-        kept_indices = sorted(best_by_sig.values())
-        for sig, keep_i in best_by_sig.items():
-            nodes[keep_i]["repeat_count"] = count_by_sig[sig]
+            kept_indices = sorted(best_by_sig.values())
+            for sig, keep_i in best_by_sig.items():
+                nodes[keep_i]["repeat_count"] = count_by_sig[sig]
 
-        # 2. Enforce hard cap by evicting the oldest entries first.
-        if len(kept_indices) > self._max_nodes:
-            ranked_oldest = sorted(
-                kept_indices,
-                key=lambda idx: (str(nodes[idx].get("created_at") or ""), idx),
-            )
-            drop_n = len(kept_indices) - self._max_nodes
-            drop_set = set(ranked_oldest[:drop_n])
-            for idx in ranked_oldest[:drop_n]:
-                eid = str(nodes[idx].get("id") or "")
-                if eid:
-                    evicted_ids.append(eid)
-                ca = str(nodes[idx].get("created_at") or "")
-                if ca > self._evicted_floor_ts:
-                    self._evicted_floor_ts = ca
-            kept_indices = [idx for idx in kept_indices if idx not in drop_set]
+            # 2. Enforce hard cap by evicting the oldest entries first.
+            if len(kept_indices) > self._max_nodes:
+                ranked_oldest = sorted(
+                    kept_indices,
+                    key=lambda idx: (str(nodes[idx].get("created_at") or ""), idx),
+                )
+                drop_n = len(kept_indices) - self._max_nodes
+                drop_set = set(ranked_oldest[:drop_n])
+                for idx in ranked_oldest[:drop_n]:
+                    eid = str(nodes[idx].get("id") or "")
+                    if eid:
+                        evicted_ids.append(eid)
+                    self._note_evicted_locked(eid, str(nodes[idx].get("created_at") or ""))
+                kept_indices = [idx for idx in kept_indices if idx not in drop_set]
 
-        if deduped_ids or evicted_ids:
-            old_to_new = {old_i: new_i for new_i, old_i in enumerate(kept_indices)}
-            new_nodes = [nodes[i] for i in kept_indices]
-            new_vectors = [vectors[i] for i in kept_indices]
-            new_texts = [texts[i] for i in kept_indices]
-            self._reindex_locked(new_nodes, new_vectors, new_texts, old_to_new=old_to_new)
-            self._deduped_total += len(deduped_ids)
-            self._evicted_total += len(evicted_ids)
-            self._revision += 1
-            self._cortex["built_at"] = _utc_now()
+            if deduped_ids or evicted_ids:
+                old_to_new = {old_i: new_i for new_i, old_i in enumerate(kept_indices)}
+                new_nodes = [nodes[i] for i in kept_indices]
+                new_vectors = [vectors[i] for i in kept_indices]
+                new_texts = [texts[i] for i in kept_indices]
+                self._reindex_locked(new_nodes, new_vectors, new_texts, old_to_new=old_to_new)
+                self._deduped_total += len(deduped_ids)
+                self._evicted_total += len(evicted_ids)
+                self._revision += 1
+                self._cortex["built_at"] = _utc_now()
+
+            if len(self._cortex.get("nodes") or []) > self._max_nodes:
+                forced = self._force_cap_locked()
+                evicted_ids.extend(forced.get("evicted_ids") or [])
+
+            result = {
+                "evicted_ids": evicted_ids,
+                "deduped_ids": deduped_ids,
+                "node_count": len(self._cortex.get("nodes") or []),
+                "max_nodes": self._max_nodes,
+            }
+        except Exception:
+            result = self._force_cap_locked()
 
         if record_curation:
             self._curations_total += 1
             self._last_curated_at = _utc_now()
 
-        return {
-            "evicted_ids": evicted_ids,
-            "deduped_ids": deduped_ids,
-            "node_count": len(self._cortex.get("nodes") or []),
-            "max_nodes": self._max_nodes,
-        }
+        result["node_count"] = len(self._cortex.get("nodes") or [])
+        result["max_nodes"] = self._max_nodes
+        return result
 
     def curate(self) -> dict[str, Any]:
         """Run deduplication + oldest-first eviction so in-memory size stays <= max_nodes."""
@@ -311,6 +393,7 @@ class CortexStore:
             if nodes is None:
                 nodes = []
                 self._cortex["nodes"] = nodes
+            self._align_sidecars_locked()
             incoming_ts = str(node.get("created_at") or "")
             incoming_count = max(1, int(node.get("repeat_count") or 1))
 

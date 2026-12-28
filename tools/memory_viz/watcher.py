@@ -51,6 +51,7 @@ class MemoryWatcher:
         self._known: OrderedDict[str, None] = OrderedDict()
         self._last_created = ""
         self._evicted_floor_ts = ""
+        self._evicted_floor_ids: set[str] = set()
         self.polls = 0
         self.added_total = 0
         self.curations = 0
@@ -68,15 +69,29 @@ class MemoryWatcher:
 
     def _sync_floor(self) -> None:
         store_floor = self.store.evicted_floor_ts
+        store_ids = set(self.store.evicted_floor_ids)
         if store_floor > self._evicted_floor_ts:
             self._evicted_floor_ts = store_floor
+            self._evicted_floor_ids = store_ids
+            return
+        if store_floor and store_floor == self._evicted_floor_ts:
+            self._evicted_floor_ids.update(store_ids)
 
-    def _is_stale_evicted(self, created_at: str) -> bool:
+    def _is_stale_evicted(self, created_at: str, cid: str = "") -> bool:
+        """Reject already-evicted chunks without dropping brand-new same-second ids.
+
+        `created_at` is second-resolution, so a timestamp-only `<=` floor cannot
+        tell an evicted id at T from a new id at T. Older-than-floor timestamps
+        stay blocked; ids evicted at the floor second stay blocked by id.
+        """
+        self._sync_floor()
+        if created_at and self._evicted_floor_ts:
+            if created_at < self._evicted_floor_ts:
+                return True
+            if created_at == self._evicted_floor_ts and cid and cid in self._evicted_floor_ids:
+                return True
         if not created_at:
             return False
-        self._sync_floor()
-        if self._evicted_floor_ts and created_at <= self._evicted_floor_ts:
-            return True
         if self.store.node_count >= self.store.max_nodes:
             oldest = self.store.oldest_created_at
             if oldest and created_at < oldest:
@@ -113,6 +128,9 @@ class MemoryWatcher:
     def poll_once(self) -> list[dict[str, Any]]:
         """One poll + curation cycle; returns public nodes that were newly added."""
         self.polls += 1
+        before = self.store.health()
+        evicted_before = int(before.get("evicted_total") or 0)
+        deduped_before = int(before.get("deduped_total") or 0)
         known_ids = set(self._known.keys())
         docs: list[dict[str, Any]] = []
         primary_ok = False
@@ -136,7 +154,10 @@ class MemoryWatcher:
                 docs = [
                     d
                     for d in recent
-                    if not self._is_stale_evicted(str(d.get("created_at") or ""))
+                    if not self._is_stale_evicted(
+                        str(d.get("created_at") or ""),
+                        str(d.get("chunk_id") or d.get("_id") or ""),
+                    )
                 ]
             except Exception as e:
                 self.last_error = str(e)[:200]
@@ -148,7 +169,7 @@ class MemoryWatcher:
             if not cid or cid in self._known:
                 continue
             ca = str(doc.get("created_at") or "")
-            if self._is_stale_evicted(ca):
+            if self._is_stale_evicted(ca, cid):
                 self._remember(cid)
                 continue
             # provisional index; store reindexes
@@ -164,11 +185,17 @@ class MemoryWatcher:
             self.added_total += 1
 
         # Periodic curation on every poll cycle so the cap and dedupe hold even without restarts.
-        curation = self.store.curate()
+        try:
+            curation = self.store.curate()
+        except Exception as e:
+            self.last_error = str(e)[:200]
+            curation = {"evicted_ids": [], "deduped_ids": [], "node_count": self.store.node_count}
         self.curations += 1
-        for eid in curation.get("evicted_ids") or []:
+        evicted_ids = list(curation.get("evicted_ids") or [])
+        deduped_ids = list(curation.get("deduped_ids") or [])
+        for eid in evicted_ids:
             self._remember(eid)
-        for did in curation.get("deduped_ids") or []:
+        for did in deduped_ids:
             self._remember(did)
         self._sync_floor()
 
@@ -195,7 +222,27 @@ class MemoryWatcher:
                 }
             )
 
-        if new_public:
+        after = self.store.health()
+        evicted_delta = int(after.get("evicted_total") or 0) - evicted_before
+        deduped_delta = int(after.get("deduped_total") or 0) - deduped_before
+        snapshot_changed = bool(evicted_ids or deduped_ids or evicted_delta or deduped_delta)
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        if snapshot_changed:
+            # Eviction/dedupe reindexes the server snapshot. Clients must reload
+            # instead of appending, or the open dashboard grows without bound
+            # and query highlights use stale indices.
+            self._broadcast(
+                {
+                    "type": "cortex_sync",
+                    "revision": self.store.revision,
+                    "node_count": self.store.node_count,
+                    "max_nodes": self.store.max_nodes,
+                    "evicted": max(len(evicted_ids), evicted_delta),
+                    "deduped": max(len(deduped_ids), deduped_delta),
+                    "ts": ts,
+                }
+            )
+        elif new_public:
             all_links: list[dict] = []
             for p in new_public:
                 all_links.extend(self.store.graph_links_for_id(str(p.get("id") or "")))
@@ -205,7 +252,9 @@ class MemoryWatcher:
                     "nodes": new_public,
                     "links": all_links,
                     "node_count": self.store.node_count,
-                    "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "max_nodes": self.store.max_nodes,
+                    "revision": self.store.revision,
+                    "ts": ts,
                 }
             )
         return new_public
@@ -213,7 +262,10 @@ class MemoryWatcher:
     def _loop(self) -> None:
         while not self._stop.is_set():
             if mongo_configured() or self._fetch is not fetch_rag_docs:
-                self.poll_once()
+                try:
+                    self.poll_once()
+                except Exception as e:
+                    self.last_error = str(e)[:200]
             self._stop.wait(max(1.0, float(self.poll_sec)))
 
 
