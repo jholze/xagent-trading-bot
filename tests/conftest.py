@@ -582,6 +582,18 @@ def _reset_leaky_module_globals() -> None:
     except Exception:
         pass
     try:
+        from services.ledger_sync import reset_replay_snapshot_cache_for_tests
+
+        reset_replay_snapshot_cache_for_tests()
+    except Exception:
+        pass
+    try:
+        from strategies.positions import reset_k3_warning_state_for_tests
+
+        reset_k3_warning_state_for_tests()
+    except Exception:
+        pass
+    try:
         from intelligence.memory.rag_store import reset_rag_indexes_ready_for_tests
 
         reset_rag_indexes_ready_for_tests()
