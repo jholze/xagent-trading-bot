@@ -88,7 +88,22 @@ def _broadcast_nodes_added(
             "nodes": nodes,
             "links": links or [],
             "node_count": store.node_count,
+            "max_nodes": store.max_nodes,
             "revision": store.revision,
+        }
+    )
+
+
+def _broadcast_cortex_sync(*, evicted: int = 0, deduped: int = 0) -> None:
+    store = get_store()
+    get_hub().broadcast(
+        {
+            "type": "cortex_sync",
+            "revision": store.revision,
+            "node_count": store.node_count,
+            "max_nodes": store.max_nodes,
+            "evicted": int(evicted),
+            "deduped": int(deduped),
         }
     )
 
@@ -182,6 +197,7 @@ class CortexHandler(BaseHTTPRequestHandler):
             "/js/scene.js",
             "/js/scene_graph.js",
             "/js/hud.js",
+            "/js/snapshot_sync.js",
         ):
             return self._static(path.lstrip("/"))
 
@@ -196,6 +212,9 @@ class CortexHandler(BaseHTTPRequestHandler):
             if w:
                 h["watcher_polls"] = w.polls
                 h["watcher_added"] = w.added_total
+                h["watcher_curations"] = w.curations
+                h["watcher_known"] = len(w._known)
+                h["watcher_known_cap"] = w.max_known
             return self._json(200, h)
         if path == "/api/cortex":
             return self._json(200, get_store().public_cortex())
@@ -256,7 +275,13 @@ class CortexHandler(BaseHTTPRequestHandler):
                 meta = {**meta, "type": body.get("type")}
             if body.get("source") and "source" not in meta:
                 meta = {**meta, "source": body.get("source")}
+            before = store.health()
             node = store.ingest_text(text, metadata=meta, node_id=body.get("id"))
+            after = store.health()
+            evicted_delta = int(after.get("evicted_total") or 0) - int(before.get("evicted_total") or 0)
+            deduped_delta = int(after.get("deduped_total") or 0) - int(before.get("deduped_total") or 0)
+            if evicted_delta or deduped_delta:
+                _broadcast_cortex_sync(evicted=evicted_delta, deduped=deduped_delta)
             if not node:
                 return self._json(400, {"error": "ingest_failed"})
             pub = {
@@ -271,10 +296,12 @@ class CortexHandler(BaseHTTPRequestHandler):
                 "title": node.get("title"),
                 "preview": node.get("preview"),
                 "created_at": node.get("created_at"),
+                "repeat_count": node.get("repeat_count", 1),
                 "nbs": node.get("nbs") or [],
             }
             links = store.graph_links_for_id(str(pub["id"]))
-            _broadcast_nodes_added([pub], links=links)
+            if not (evicted_delta or deduped_delta):
+                _broadcast_nodes_added([pub], links=links)
             return self._json(
                 200,
                 {
@@ -282,6 +309,7 @@ class CortexHandler(BaseHTTPRequestHandler):
                     "node": pub,
                     "links": links,
                     "node_count": store.node_count,
+                    "revision": store.revision,
                 },
             )
 
