@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -15,6 +16,8 @@ from tools.memory_viz.mongo_source import (
 )
 from tools.memory_viz.store import CortexStore
 from tools.memory_viz.ws_hub import get_hub
+
+log = logging.getLogger(__name__)
 
 DEFAULT_KNOWN_MULTIPLIER = 4
 MIN_KNOWN_CAP = 1000
@@ -188,6 +191,7 @@ class MemoryWatcher:
         try:
             curation = self.store.curate()
         except Exception as e:
+            log.warning("memory watcher curation failed: %s", e, exc_info=True)
             self.last_error = str(e)[:200]
             curation = {"evicted_ids": [], "deduped_ids": [], "node_count": self.store.node_count}
         self.curations += 1
@@ -265,6 +269,7 @@ class MemoryWatcher:
                 try:
                     self.poll_once()
                 except Exception as e:
+                    log.warning("memory watcher poll failed: %s", e, exc_info=True)
                     self.last_error = str(e)[:200]
             self._stop.wait(max(1.0, float(self.poll_sec)))
 

@@ -506,7 +506,7 @@ class TestCurationFailClosed(unittest.TestCase):
         w.start()
         try:
             deadline = time.time() + 3.0
-            while time.time() < deadline and w.polls < 1:
+            while time.time() < deadline and "curate boom" not in (w.last_error or ""):
                 time.sleep(0.05)
             self.assertGreaterEqual(w.polls, 1)
             self.assertTrue(w._thread is not None and w._thread.is_alive())

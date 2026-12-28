@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from datetime import datetime, timezone
@@ -12,6 +13,8 @@ from typing import Any, Callable
 from tools.memory_viz.demo_cortex import build_demo_cortex
 from tools.memory_viz.lobes import lobe_legend
 from tools.memory_viz.ranking import top_k_cosine
+
+log = logging.getLogger(__name__)
 
 # Explicit denylist — never query these
 LEDGER_COLLECTIONS = frozenset(
@@ -359,6 +362,7 @@ class CortexStore:
                 "max_nodes": self._max_nodes,
             }
         except Exception:
+            log.warning("cortex curation failed; forcing node cap", exc_info=True)
             result = self._force_cap_locked()
 
         if record_curation:
