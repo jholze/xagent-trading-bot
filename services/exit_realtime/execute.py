@@ -458,9 +458,7 @@ def try_execute_trail_exit(
                     # increment steps so pure eval won't re-fire immediately
                     pos2 = get_position(sym, tf)
                     steps = int(pos2.get("trail_tp_steps") or 0) + 1
-                    from strategies.positions import set_position_field
-
-                    set_position_field(sym, tf, "trail_tp_steps", steps)
+                    pos2["trail_tp_steps"] = steps
                     from strategies.positions import flush_positions
 
                     flush_positions()

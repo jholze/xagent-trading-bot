@@ -4115,9 +4115,7 @@ class RiskManager:
             f"symbol={order.symbol} loss={loss} bound={bound}",
             "WARNING",
         )
-        from strategies.positions import set_position_field
-
-        set_position_field(order.symbol, timeframe, "venue_min_merge_logged", True)
+        pos["venue_min_merge_logged"] = True
 
     def _venue_min_merge(self, order: TradeOrder, timeframe: str):
         """Plan a below-min merge. The loss bound is applied after final sizing.

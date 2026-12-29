@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import queue
 import ssl
@@ -139,6 +140,10 @@ class ExitRealtimeHub:
         # Ledger scope last resolved by book refresh / tenant context.
         self._tenant_scopes: dict[str, str] = {}
         self._demo_mode_at_refresh: bool | None = None
+        # Immutable lot views for the WS prefilter. Built under
+        # _positions_lock, then swapped by reference. The reader never
+        # takes that lock and never mutates a published view.
+        self._lot_snapshot: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
         # Authoritative eval and fires share this lock. The refresh backstop
         # runs on the refresh thread so the WS reader is not held in Mongo.
         self._eval_lock = threading.Lock()
@@ -317,6 +322,7 @@ class ExitRealtimeHub:
                 self._stats["book_tenant_collisions"] = int(
                     self._stats.get("book_tenant_collisions") or 0
                 ) + collisions
+        self.publish_lot_snapshot()
         self._request_subscribe_sync()
         return sorted(gmap.keys())
 
@@ -852,20 +858,47 @@ class ExitRealtimeHub:
             return cached
         return None
 
+    def publish_lot_snapshot(self) -> None:
+        """Deep-copy every tenant store under the lock and swap the view.
+
+        The refresh thread and the decision worker call this. The WebSocket
+        reader only reads the published reference.
+        """
+        from strategies import positions as pm
+
+        views: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+        with pm._positions_lock:
+            views[("default", "")] = {
+                str(key): copy.deepcopy(lot)
+                for key, lot in pm.positions.items()
+                if isinstance(lot, dict)
+            }
+            for store_key, store in pm._position_stores.items():
+                if not isinstance(store, dict):
+                    continue
+                tid = str(store_key[0] or "")
+                scope = str(store_key[1] or "")
+                views[(tid, scope)] = {
+                    str(key): copy.deepcopy(lot)
+                    for key, lot in store.items()
+                    if isinstance(lot, dict)
+                }
+        self._lot_snapshot = views
+
     def _ram_lot(
         self,
         tenant_id: str | None,
         symbol: str,
         timeframe: str,
     ) -> dict[str, Any] | None:
-        """Copy the RAM lot for this tenant's active ledger scope only.
+        """Read the published lot view for this tenant's active ledger scope.
 
-        Never returns a leftover store from another scope. No Mongo and no
-        store activate. None means the active-scope key is absent.
+        Never takes ``_positions_lock``. Never returns a leftover store from
+        another scope. No Mongo and no store activate. None means the
+        active-scope key is absent from the latest published snapshot.
         """
         try:
             from core.tenant_context import DEFAULT_TENANT
-            from strategies import positions as pm
             from strategies.positions import get_key
 
             tid = str(tenant_id or "").strip() or DEFAULT_TENANT
@@ -873,15 +906,15 @@ class ExitRealtimeHub:
             scope = self._active_ledger_scope(tid)
             if not scope:
                 return None
-            with pm._positions_lock:
-                if tid == DEFAULT_TENANT:
-                    lot = pm.positions.get(pos_key)
-                    return dict(lot) if isinstance(lot, dict) else None
-                store = pm._position_stores.get((tid, scope))
-                if not isinstance(store, dict):
-                    return None
-                lot = store.get(pos_key)
-                return dict(lot) if isinstance(lot, dict) else None
+            views = self._lot_snapshot
+            if tid == DEFAULT_TENANT:
+                store = views.get(("default", ""))
+            else:
+                store = views.get((tid, scope))
+            if not isinstance(store, dict):
+                return None
+            lot = store.get(pos_key)
+            return copy.deepcopy(lot) if isinstance(lot, dict) else None
         except Exception as exc:
             log(f"exit_realtime RAM lot read {symbol}: {exc}", "WARNING")
             return None
@@ -1316,17 +1349,21 @@ class ExitRealtimeHub:
             time_ms=time_ms,
         ):
             return
-        with self._eval_lock:
-            with self._row_tenant_context(item.get("row_tenant")):
-                self._eval_row_in_context(
-                    item["sym"],
-                    float(item["price"]),
-                    item["snapshot"],
-                    row_tenant=item.get("row_tenant"),
-                    highest_bid=item.get("highest_bid"),
-                    time_ms=time_ms,
-                    stale_already_checked=True,
-                )
+        try:
+            with self._eval_lock:
+                with self._row_tenant_context(item.get("row_tenant")):
+                    self._eval_row_in_context(
+                        item["sym"],
+                        float(item["price"]),
+                        item["snapshot"],
+                        row_tenant=item.get("row_tenant"),
+                        highest_bid=item.get("highest_bid"),
+                        time_ms=time_ms,
+                        stale_already_checked=True,
+                    )
+        finally:
+            # Local exit writes must reach the prefilter before the next tick.
+            self.publish_lot_snapshot()
 
     def run_refresh_backstop(self) -> None:
         """Authoritative eval for each held symbol, off the WS reader thread.
@@ -2507,6 +2544,10 @@ def _refresh_loop(raw_getter: Callable[[], dict | None]) -> None:
                 hub.run_refresh_backstop()
             except Exception as exc:
                 log(f"exit_realtime refresh backstop: {exc}", "WARNING")
+            try:
+                hub.publish_lot_snapshot()
+            except Exception as exc:
+                log(f"exit_realtime lot snapshot: {exc}", "WARNING")
             try:
                 hub.sync_correlated_tier_watch(raw)
             except Exception:

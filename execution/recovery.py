@@ -1419,9 +1419,6 @@ def _set_lot_amount(
     keep_entry: bool = True,
     entry_unknown: bool = False,
 ) -> None:
-    from strategies.positions import init_position
-
-    init_position(symbol, timeframe)
     pos = get_position(symbol, timeframe)
     existing_entry = float(pos.get("average_entry") or pos.get("entry_price") or 0)
     pos["amount"] = Decimal(str(amount))

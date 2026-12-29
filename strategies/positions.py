@@ -27,20 +27,6 @@ from data_manager import (
 
 # Basic lock to reduce risk of concurrent modifications (price loop + Flask).
 _positions_lock = threading.RLock()
-# Serializes ledger reloads without holding ``_positions_lock`` across Mongo.
-# The WS exit reader copies RAM under ``_positions_lock`` and must not wait
-# for a refresh replay.
-_positions_load_lock = threading.Lock()
-# Per (tenant, scope) generation. Every in-memory lot write bumps this under
-# ``_positions_lock``. A reload applies its Mongo snapshot only when the
-# generation is unchanged, so a newer RAM marker, lock, DCA, or sell wins.
-#
-# Lock order:
-# 1. ``_positions_load_lock``
-# 2. ``_positions_lock``
-# Never take ``_positions_load_lock`` while holding ``_positions_lock``.
-# Never start a reload or any Mongo call while holding ``_positions_lock``.
-_positions_generation: dict[tuple[str, str], int] = {}
 
 _FLUSH_DEBOUNCE_SEC = 5.0
 # One debounce per (tenant, scope). A single process-wide timer cancelled
@@ -156,18 +142,6 @@ def _mark_positions_known(key: tuple[str, str]) -> None:
     _positions_state[key] = "known"
     _positions_unknown_logged.discard(key)
     _flush_unknown_logged.discard(key)
-
-
-def _bump_generation_locked(key: tuple[str, str] | None = None) -> None:
-    """Record an in-memory lot write. Caller holds ``_positions_lock``."""
-    store_key = key or _current_active_key()
-    _positions_generation[store_key] = int(_positions_generation.get(store_key, 0)) + 1
-
-
-def positions_generation(tenant_id: str | None = None, scope: str | None = None) -> int:
-    key = _resolve_store_key(scope, tenant_id)
-    with _positions_lock:
-        return int(_positions_generation.get(key, 0))
 
 
 def _mark_positions_unknown(key: tuple[str, str], err: BaseException) -> None:
@@ -379,7 +353,6 @@ def mark_exchange_min_reject(symbol: str, timeframe: str) -> bool:
         pos["venue_min_open_pnl"] = -(amount * entry)
         pos.pop("venue_min_merge_logged", None)
         _recompute_open_count()
-        _bump_generation_locked()
     return True
 
 
@@ -430,8 +403,6 @@ def refresh_venue_min_mark(
             # through this lot's open pnl. A stale mark never reaches here.
             pos["venue_min_open_pnl"] = open_pnl
         _recompute_open_count()
-        if transition != "unchanged" or pos.get("venue_min_brake"):
-            _bump_generation_locked()
     if transition in ("set", "lifted"):
         _log_venue_code(symbol, BELOW_VENUE_MINIMUM if transition == "set" else "venue_min_lifted")
     return transition
@@ -485,8 +456,6 @@ def hard_clear_closed_lot(symbol: str, timeframe: str) -> bool:
     with _positions_lock:
         pos = _ensure_key(store, key)
         cleared = apply_hard_clear_if_closed(pos)
-        if cleared:
-            _bump_generation_locked()
     if cleared:
         flush_positions(force=True)
     return cleared
@@ -1024,7 +993,6 @@ def apply_positions_snapshot(snapshot: dict, scope: str = None) -> None:
         # Rebuild is the production load for the default book. Without this
         # flag, shutdown never flushes that book.
         _mark_positions_known(key)
-        _bump_generation_locked(key)
 
 
 def load_positions(scope: str = None, tenant_id: str | None = None):
@@ -1036,61 +1004,25 @@ def load_positions(scope: str = None, tenant_id: str | None = None):
     target = key[1]
     _activate(key)
     store = _active_store()
-    # Mongo and order replay stay outside ``_positions_lock``. The exit WS
-    # thread copies lots under that lock; holding it across the reload made
-    # fresh Gate frames wait until the refresh finished, then fail the
-    # stale-tick guard on a timestamp that was current when the frame arrived.
-    with _positions_load_lock:
-        # A write that lands during the Mongo read bumps generation and the
-        # stale snapshot is discarded. Retry a bounded number of times so RAM
-        # converges after that write. Reads do not bump, so a concurrent
-        # get_position cannot cancel the reload.
-        snapshot: dict = {}
-        with _positions_lock:
-            initial_generation = int(_positions_generation.get(key, 0))
-        for _attempt in range(3):
-            loaded: dict | None = None
-            load_error: Exception | None = None
-            unavailable: LedgerUnavailable | None = None
-            try:
-                order_snap = _build_positions_snapshot_from_orders(target, tenant_id=key[0])
-                cache_doc = load_positions_document(target, tenant_id=key[0])
-                merged = derive_positions_from_orders_and_cache(
-                    order_snap, cache_doc, tenant_id=key[0]
-                )
-                loaded = {
-                    pos_key: _deserialize_position(raw) for pos_key, raw in merged.items()
-                }
-            except LedgerUnavailable as e:
-                unavailable = e
-            except Exception as e:
-                load_error = e
-                log(f"Failed to load positions ({target}): {e}", "ERROR")
-            with _positions_lock:
-                current_generation = int(_positions_generation.get(key, 0))
-                if current_generation != initial_generation:
-                    log(
-                        f"positions reload discarded tenant={key[0]} scope={key[1]} "
-                        f"generation {initial_generation}->{current_generation}",
-                        "WARNING",
-                    )
-                    snapshot = {k: dict(v) for k, v in store.items()}
-                    # A real write won. Retrying the same stale snapshot must
-                    # not overwrite it. Retry only re-reads; apply stays blocked
-                    # while RAM is newer than the reload start.
-                    continue
-                if unavailable is not None:
-                    _mark_positions_unknown(key, unavailable)
-                elif load_error is not None:
-                    _mark_positions_unknown(key, load_error)
-                elif loaded is not None:
-                    store.clear()
-                    store.update(loaded)
-                    _recompute_open_count()
-                    _mark_positions_known(key)
-                snapshot = {k: dict(v) for k, v in store.items()}
-                return snapshot
-        return snapshot
+    with _positions_lock:
+        try:
+            order_snap = _build_positions_snapshot_from_orders(target, tenant_id=key[0])
+            cache_doc = load_positions_document(target, tenant_id=key[0])
+            merged = derive_positions_from_orders_and_cache(
+                order_snap, cache_doc, tenant_id=key[0]
+            )
+            store.clear()
+            for pos_key, raw in merged.items():
+                store[pos_key] = _deserialize_position(raw)
+            _recompute_open_count()
+            _mark_positions_known(key)
+        except LedgerUnavailable as e:
+            _mark_positions_unknown(key, e)
+        except Exception as e:
+            log(f"Failed to load positions ({target}): {e}", "ERROR")
+            _mark_positions_unknown(key, e)
+        snapshot = {k: dict(v) for k, v in store.items()}
+    return snapshot
 
 
 def bootstrap_positions(scope: str = None, tenant_id: str | None = None) -> None:
@@ -1123,7 +1055,6 @@ def clear_positions_memory(tenant_id: str | None = None, scope: str | None = Non
     with _positions_lock:
         store.clear()
         _recompute_open_count()
-        _bump_generation_locked(key)
         _positions_state.pop(key, None)
         _positions_unknown_logged.discard(key)
         _flush_unknown_logged.discard(key)
@@ -1315,27 +1246,24 @@ def _do_save_positions(scope: str, *, tenant_id: str | None = None) -> None:
     try:
         with ledger_lock(target, tenant_id=tid):
             with _positions_lock:
-                payload = _serialize_positions(_store_for_key(store_key), target)
-                payload["ledger_scope"] = target
-            _write_store_document(store_key, target, tid, payload)
+                _write_store_document(store_key, target, tid)
     except LedgerUnavailable as e:
         log(f"flush aborted, ledger unavailable ({target}): {e}", "ERROR")
 
 
-def _write_store_document(
-    store_key: tuple[str, str], target: str, tid: str, payload: dict
-) -> None:
-    """Save a payload copied under ``_positions_lock``. Mongo runs unlocked."""
+def _write_store_document(store_key: tuple[str, str], target: str, tid: str) -> None:
+    """Serialize ``store_key`` and save it. Caller holds the ledger and positions locks."""
     from storage.errors import LedgerUnavailable
 
     try:
+        payload = _serialize_positions(_store_for_key(store_key), target)
+        payload["ledger_scope"] = target
         try:
             existing = load_positions_document(target, tenant_id=tid)
             payload = _preserve_locks_from_existing_doc(payload, existing)
         except LedgerUnavailable as e:
             log(f"flush aborted, positions unread ({target}): {e}", "ERROR")
-            with _positions_lock:
-                _mark_positions_unknown(store_key, e)
+            _mark_positions_unknown(store_key, e)
             return
         except Exception as e:
             log(f"lock preserve on save skip ({target}): {e}", "DEBUG")
@@ -1475,7 +1403,6 @@ def update_market_snapshot(
                     cleared_v3 = True
                     cleared_at = str(pos.get("peak_at") or "")
             changed = True
-            _bump_generation_locked()
     if cleared_v3:
         from core.tenant_context import resolve_tenant_id
 
@@ -1504,7 +1431,6 @@ def lock_strategy_tier(symbol: str, timeframe: str, tier: str) -> None:
             # lot (or a buy path without a tier) frozen by a later cycle.
             pos["strategy_tier_source"] = "first_cycle"
             changed = True
-            _bump_generation_locked()
     if changed and _position_persistable(store[key]):
         flush_positions()
 
@@ -1561,7 +1487,6 @@ def _ensure_key(store: dict, key: str) -> dict:
     if pos is None:
         pos = _empty_position()
         store[key] = pos
-        _bump_generation_locked()
     return pos
 
 
@@ -1698,19 +1623,11 @@ def init_position(symbol, timeframe):
 
 
 def get_position(symbol, timeframe):
-    """Return the stored lot, or a detached empty lot when the key is missing.
-
-    A read does not insert a shell and does not bump the generation. The
-    detached empty lot is not stored, so a concurrent reload can still install
-    the held position. Callers that need a writable lot use ``init_position``.
-    """
+    """Return position dict. Always ensures key exists (never KeyError)."""
     _activate_for_write()
     key = get_key(symbol, timeframe)
     with _positions_lock:
-        pos = _active_store().get(key)
-        if isinstance(pos, dict):
-            return pos
-    return _empty_position()
+        return _ensure_key(_active_store(), key)
 
 
 def set_position_field(symbol: str, timeframe: str, field: str, value) -> None:
@@ -1719,7 +1636,6 @@ def set_position_field(symbol: str, timeframe: str, field: str, value) -> None:
     key = get_key(symbol, timeframe)
     with _positions_lock:
         _ensure_key(_active_store(), key)[field] = value
-        _bump_generation_locked()
 
 
 def _document_lock_matches(
@@ -1770,18 +1686,14 @@ def set_position_lock(symbol: str, timeframe: str, lock: dict | None, *, persist
             pos = _store_for_key(store_key).get(pos_key)
             if not isinstance(pos, dict) or not is_open_position(pos):
                 raise LookupError("no_open_lot")
-            applied = _apply(pos)
-            _bump_generation_locked(store_key)
-            return applied
+            return _apply(pos)
 
     from bus.locks import ledger_lock
 
     with ledger_lock(store_key[1], tenant_id=store_key[0]):
-        # Reload before the positions lock. load_positions takes the load
-        # lock and must never be entered from inside _positions_lock.
-        if _positions_state.get(store_key) != "known":
-            load_positions(scope=store_key[1], tenant_id=store_key[0])
         with _positions_lock:
+            if _positions_state.get(store_key) != "known":
+                load_positions(scope=store_key[1], tenant_id=store_key[0])
             if _positions_state.get(store_key) != "known":
                 raise RuntimeError("positions_unavailable")
             pos = _store_for_key(store_key).get(pos_key)
@@ -1797,22 +1709,17 @@ def set_position_lock(symbol: str, timeframe: str, lock: dict | None, *, persist
                     pos.pop("lock", None)
 
             out = _apply(pos)
-            _bump_generation_locked(store_key)
-        try:
-            _do_save_positions(store_key[1], tenant_id=store_key[0])
-            matched = _document_lock_matches(
-                store_key[1], store_key[0], pos_key, enabled=expect_enabled
-            )
-        except Exception:
-            with _positions_lock:
+            try:
+                _do_save_positions(store_key[1], tenant_id=store_key[0])
+                matched = _document_lock_matches(
+                    store_key[1], store_key[0], pos_key, enabled=expect_enabled
+                )
+            except Exception:
                 _rollback_lock()
-                _bump_generation_locked(store_key)
-            raise
-        if not matched:
-            with _positions_lock:
+                raise
+            if not matched:
                 _rollback_lock()
-                _bump_generation_locked(store_key)
-            raise RuntimeError("lock_not_persisted")
+                raise RuntimeError("lock_not_persisted")
     return out
 
 
@@ -1843,7 +1750,6 @@ def reset_rsi_sell_tiers_if_cooled(
             changed = True
         if changed:
             pos["rsi_sell_tiers_done"] = tiers
-            _bump_generation_locked()
     if changed:
         flush_positions()
 
@@ -1862,7 +1768,6 @@ def mark_time_profit_exit_done(symbol: str, timeframe: str) -> None:
         if pos.get("time_profit_exit_done"):
             return
         pos["time_profit_exit_done"] = True
-        _bump_generation_locked()
     flush_positions()
 
 
@@ -1875,7 +1780,6 @@ def mark_trailing_take_profit_step(symbol: str, timeframe: str, current_price: f
         pos["last_trail_tp_at"] = datetime.now().isoformat()
         pos["recent_high"] = float(current_price)
         pos["peak_at"] = datetime.now().isoformat()
-        _bump_generation_locked()
     flush_positions()
 
 
@@ -1888,7 +1792,6 @@ def mark_profit_max_lifetime_done(symbol: str, timeframe: str) -> None:
         if pos.get("profit_max_lifetime_done"):
             return
         pos["profit_max_lifetime_done"] = True
-        _bump_generation_locked()
     flush_positions()
 
 
@@ -2194,7 +2097,6 @@ def _attach_and_persist_entry_snapshot(
             slippage_pct=slippage_pct,
             fill_time=fill_time,
         )
-        _bump_generation_locked()
     flush_positions(force=True)
 
 
@@ -2223,7 +2125,6 @@ def _attach_entry_lineage(symbol, timeframe, lineage: dict) -> None:
         if isinstance(pos.get("entry_lineage"), dict) and pos["entry_lineage"].get("entry_allocation_id"):
             return
         pos["entry_lineage"] = record
-        _bump_generation_locked()
     flush_positions(force=True)
 
 
@@ -2548,7 +2449,6 @@ def update_position(
         elif not was_open and is_open_now:
             _open_counts[store_key] = _open_counts.get(store_key, 0) + 1
             _open_positions_count = _open_counts[store_key]
-        _bump_generation_locked(store_key)
     flush_positions(force=True)
     if attach_snapshot:
         try:
