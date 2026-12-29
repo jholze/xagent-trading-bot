@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import queue
 import ssl
@@ -139,7 +140,18 @@ class ExitRealtimeHub:
         # Ledger scope last resolved by book refresh / tenant context.
         self._tenant_scopes: dict[str, str] = {}
         self._demo_mode_at_refresh: bool | None = None
-        self._auth_eval_at: dict[tuple[str, str], float] = {}
+        # Immutable lot views for the WS prefilter. Built under
+        # _positions_lock, then swapped by reference. The reader never
+        # takes that lock and never mutates a published view.
+        self._lot_snapshot: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+        # Authoritative eval and fires share this lock. The refresh backstop
+        # runs on the refresh thread so the WS reader is not held in Mongo.
+        self._eval_lock = threading.Lock()
+        # Would-fire decisions run here so the WS reader never touches Mongo.
+        self._decision_q: list[dict[str, Any]] = []
+        self._decision_inflight: set[tuple[str, str]] = set()
+        self._decision_cv = threading.Condition()
+        self._decision_thread: threading.Thread | None = None
         self._gate_to_symbol: dict[str, str] = {}
         # Identify watch (non-position); unioned into subscribe set
         self._watch_symbols: set[str] = set()
@@ -155,6 +167,7 @@ class ExitRealtimeHub:
         # Action that opened the venue-minimum pause, keyed like that cooldown.
         self._below_min_action: dict[str, str] = {}
         self._last_prices: dict[str, float] = {}
+        self._last_bids: dict[str, Any] = {}
         self._connected = False
         self._ws: Any = None
         self._subscribed: set[str] = set()
@@ -309,6 +322,7 @@ class ExitRealtimeHub:
                 self._stats["book_tenant_collisions"] = int(
                     self._stats.get("book_tenant_collisions") or 0
                 ) + collisions
+        self.publish_lot_snapshot()
         self._request_subscribe_sync()
         return sorted(gmap.keys())
 
@@ -551,6 +565,7 @@ class ExitRealtimeHub:
             target=self._run_loop, name="exit-realtime-ws", daemon=True
         )
         self._thread.start()
+        self._start_decision_worker()
         if self._watchdog_thread is None or not self._watchdog_thread.is_alive():
             self._watchdog_thread = threading.Thread(
                 target=self._watchdog_loop, name="exit-realtime-watchdog", daemon=True
@@ -562,6 +577,8 @@ class ExitRealtimeHub:
 
     def stop(self) -> None:
         self._stop.set()
+        with self._decision_cv:
+            self._decision_cv.notify_all()
         app = self._app
         if app is not None:
             try:
@@ -652,6 +669,8 @@ class ExitRealtimeHub:
                 or from_gate_pair(gate_pair)
             )
             self._last_prices[sym] = float(price)
+            if highest_bid is not None:
+                self._last_bids[sym] = highest_bid
             in_watch = sym in self._watch_symbols or gate_pair in self._watch_gate
             in_ct = sym in self._ct_watch_symbols or gate_pair in self._ct_watch_gate
             snapshots: list[dict[str, Any]] = []
@@ -839,20 +858,47 @@ class ExitRealtimeHub:
             return cached
         return None
 
+    def publish_lot_snapshot(self) -> None:
+        """Deep-copy every tenant store under the lock and swap the view.
+
+        The refresh thread and the decision worker call this. The WebSocket
+        reader only reads the published reference.
+        """
+        from strategies import positions as pm
+
+        views: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+        with pm._positions_lock:
+            views[("default", "")] = {
+                str(key): copy.deepcopy(lot)
+                for key, lot in pm.positions.items()
+                if isinstance(lot, dict)
+            }
+            for store_key, store in pm._position_stores.items():
+                if not isinstance(store, dict):
+                    continue
+                tid = str(store_key[0] or "")
+                scope = str(store_key[1] or "")
+                views[(tid, scope)] = {
+                    str(key): copy.deepcopy(lot)
+                    for key, lot in store.items()
+                    if isinstance(lot, dict)
+                }
+        self._lot_snapshot = views
+
     def _ram_lot(
         self,
         tenant_id: str | None,
         symbol: str,
         timeframe: str,
     ) -> dict[str, Any] | None:
-        """Copy the RAM lot for this tenant's active ledger scope only.
+        """Read the published lot view for this tenant's active ledger scope.
 
-        Never returns a leftover store from another scope. No Mongo and no
-        store activate. None means the active-scope key is absent.
+        Never takes ``_positions_lock``. Never returns a leftover store from
+        another scope. No Mongo and no store activate. None means the
+        active-scope key is absent from the latest published snapshot.
         """
         try:
             from core.tenant_context import DEFAULT_TENANT
-            from strategies import positions as pm
             from strategies.positions import get_key
 
             tid = str(tenant_id or "").strip() or DEFAULT_TENANT
@@ -860,15 +906,15 @@ class ExitRealtimeHub:
             scope = self._active_ledger_scope(tid)
             if not scope:
                 return None
-            with pm._positions_lock:
-                if tid == DEFAULT_TENANT:
-                    lot = pm.positions.get(pos_key)
-                    return dict(lot) if isinstance(lot, dict) else None
-                store = pm._position_stores.get((tid, scope))
-                if not isinstance(store, dict):
-                    return None
-                lot = store.get(pos_key)
-                return dict(lot) if isinstance(lot, dict) else None
+            views = self._lot_snapshot
+            if tid == DEFAULT_TENANT:
+                store = views.get(("default", ""))
+            else:
+                store = views.get((tid, scope))
+            if not isinstance(store, dict):
+                return None
+            lot = store.get(pos_key)
+            return copy.deepcopy(lot) if isinstance(lot, dict) else None
         except Exception as exc:
             log(f"exit_realtime RAM lot read {symbol}: {exc}", "WARNING")
             return None
@@ -1071,28 +1117,6 @@ class ExitRealtimeHub:
                 pos["recent_low"] = price
             row["recent_low"] = price
 
-    def _auth_key(self, tenant_id: str | None, symbol: str) -> tuple[str, str]:
-        return (str(tenant_id or "").strip(), str(symbol or ""))
-
-    def _stamp_authoritative_eval(self, tenant_id: str | None, symbol: str) -> None:
-        self._auth_eval_at[self._auth_key(tenant_id, symbol)] = time.monotonic()
-
-    def _backstop_due(self, tenant_id: str | None, symbol: str) -> bool:
-        cfg = exit_realtime_config(self._raw)
-        try:
-            interval = float(cfg.get("book_refresh_sec", 30) or 30)
-        except (TypeError, ValueError):
-            interval = 30.0
-        if interval <= 0:
-            return True
-        last = self._auth_eval_at.get(self._auth_key(tenant_id, symbol))
-        if last is None:
-            # First sight starts the interval. The refresh backstop runs after
-            # book_refresh_sec, so a non-firing tick in between stays off Mongo.
-            self._stamp_authoritative_eval(tenant_id, symbol)
-            return False
-        return (time.monotonic() - last) >= interval
-
     def _scope_needs_authoritative(self, tenant_id: str | None) -> bool:
         try:
             from data_manager import is_demo_mode
@@ -1130,16 +1154,24 @@ class ExitRealtimeHub:
         """
         if self._scope_needs_authoritative(row_tenant):
             return False
-        if self._backstop_due(row_tenant, sym):
-            return False
+        # The refresh backstop runs on the refresh thread. Doing that Mongo
+        # reload here stalls the WS reader until queued frames are older
+        # than max_tick_age_sec.
         tf = str(snapshot.get("timeframe") or "1h")
         ram = self._ram_lot(row_tenant, sym, tf)
         snap = dict(snapshot.get("position") or {})
         try:
             from strategies.positions import has_position_amount
 
-            if isinstance(ram, dict) and not has_position_amount(ram):
-                if float(ram.get("average_entry") or 0) > 0:
+            book_held = has_position_amount(snap) or float(snap.get("average_entry") or 0) > 0
+            ram_held = isinstance(ram, dict) and has_position_amount(ram)
+            # Book says held, RAM missing or empty: unknown, not flat. Evaluate
+            # the book snapshot. A non-firing snapshot stays off Mongo. A
+            # would-fire snapshot goes to the authoritative worker.
+            if book_held and not ram_held:
+                ram = None
+            elif isinstance(ram, dict) and not has_position_amount(ram):
+                if float(ram.get("average_entry") or 0) > 0 and not book_held:
                     return True
                 ram = None
         except Exception as exc:
@@ -1238,17 +1270,159 @@ class ExitRealtimeHub:
             sym, price, snapshot, row_tenant=row_tenant, highest_bid=highest_bid
         ):
             return
-        with self._row_tenant_context(row_tenant):
-            self._eval_row_in_context(
-                sym,
-                price,
-                snapshot,
-                row_tenant=row_tenant,
-                highest_bid=highest_bid,
-                time_ms=time_ms,
-                stale_already_checked=True,
-            )
-        self._stamp_authoritative_eval(row_tenant, sym)
+        self._enqueue_authoritative(
+            sym,
+            price,
+            snapshot,
+            row_tenant=row_tenant,
+            highest_bid=highest_bid,
+            time_ms=time_ms,
+        )
+
+    def _start_decision_worker(self) -> None:
+        if self._decision_thread is not None and self._decision_thread.is_alive():
+            return
+        self._decision_thread = threading.Thread(
+            target=self._decision_loop, name="exit-realtime-decide", daemon=True
+        )
+        self._decision_thread.start()
+
+    def _decision_key(self, tenant_id: str | None, symbol: str) -> tuple[str, str]:
+        return (str(tenant_id or "").strip(), str(symbol or ""))
+
+    def _enqueue_authoritative(
+        self,
+        sym: str,
+        price: float,
+        snapshot: dict[str, Any],
+        *,
+        row_tenant: str | None,
+        highest_bid: Any = None,
+        time_ms: Any = None,
+    ) -> None:
+        key = self._decision_key(row_tenant, sym)
+        item = {
+            "sym": sym,
+            "price": price,
+            "snapshot": snapshot,
+            "row_tenant": row_tenant,
+            "highest_bid": highest_bid,
+            "time_ms": time_ms,
+            "key": key,
+        }
+        worker = self._decision_thread
+        if worker is None or not worker.is_alive():
+            # Unit tests call on_ticker without hub.start(). Keep that path
+            # synchronous. A started hub never decides on the WS thread.
+            self._run_authoritative(item)
+            return
+        with self._decision_cv:
+            if key in self._decision_inflight:
+                return
+            self._decision_inflight.add(key)
+            self._decision_q.append(item)
+            self._decision_cv.notify()
+
+    def _decision_loop(self) -> None:
+        while not self._stop.is_set():
+            with self._decision_cv:
+                while not self._decision_q and not self._stop.is_set():
+                    self._decision_cv.wait(timeout=0.5)
+                if self._stop.is_set():
+                    return
+                item = self._decision_q.pop(0)
+            try:
+                self._run_authoritative(item)
+            except Exception as exc:
+                log(f"exit_realtime decision worker: {exc}", "WARNING")
+            finally:
+                with self._decision_cv:
+                    self._decision_inflight.discard(item["key"])
+
+    def _run_authoritative(self, item: dict[str, Any]) -> None:
+        time_ms = item.get("time_ms")
+        if time_ms is not None and self._skip_stale_tick(
+            item["sym"],
+            float(item["price"]),
+            item["snapshot"],
+            row_tenant=item.get("row_tenant"),
+            time_ms=time_ms,
+        ):
+            return
+        try:
+            with self._eval_lock:
+                with self._row_tenant_context(item.get("row_tenant")):
+                    self._eval_row_in_context(
+                        item["sym"],
+                        float(item["price"]),
+                        item["snapshot"],
+                        row_tenant=item.get("row_tenant"),
+                        highest_bid=item.get("highest_bid"),
+                        time_ms=time_ms,
+                        stale_already_checked=True,
+                    )
+        finally:
+            # Local exit writes must reach the prefilter before the next tick.
+            self.publish_lot_snapshot()
+
+    def run_refresh_backstop(self) -> None:
+        """Authoritative eval for each held symbol, off the WS reader thread.
+
+        A RAM prefilter can hide an exit for at most one refresh interval.
+        This pass uses the last fresh tick price and the staging decision
+        under tenant context. It does not run on the socket thread, so a
+        ledger reload cannot age the next Gate frame past max_tick_age_sec.
+        """
+        cfg = exit_realtime_config(self._raw)
+        max_age = _cfg_float(cfg, "max_tick_age_sec", DEFAULT_MAX_TICK_AGE_SEC)
+        now_m = time.monotonic()
+        with self._pos_lock:
+            rows = [dict(row) for row in self._book.values()]
+            prices = dict(self._last_prices)
+            bids = dict(self._last_bids)
+            pair_ticks = dict(self._pair_last_tick)
+        for row in rows:
+            sym = str(row.get("symbol") or "")
+            if not sym:
+                continue
+            price = float(prices.get(sym) or 0)
+            if price <= 0:
+                continue
+            pair = to_gate_pair(sym)
+            last_tick = pair_ticks.get(pair)
+            if last_tick is None:
+                continue
+            if max_age > 0 and (now_m - last_tick) > max_age:
+                continue
+            snapshot = {
+                "symbol": sym,
+                "timeframe": row.get("timeframe"),
+                "tenant_id": row.get("tenant_id"),
+                "strategy_params": dict(row.get("strategy_params") or {}),
+                "atr_pct": row.get("atr_pct"),
+                "position": dict(row.get("position") or {}),
+                "recent_high": row.get("recent_high"),
+            }
+            pos = snapshot["position"]
+            if snapshot.get("recent_high"):
+                pos["recent_high"] = snapshot["recent_high"]
+            if row.get("recent_low"):
+                pos["recent_low"] = row["recent_low"]
+            row_tenant = str(row.get("tenant_id") or "").strip() or None
+            try:
+                self._enqueue_authoritative(
+                    sym,
+                    price,
+                    snapshot,
+                    row_tenant=row_tenant,
+                    highest_bid=bids.get(sym, price),
+                    time_ms=None,
+                )
+            except Exception as exc:
+                log(
+                    f"exit_realtime refresh backstop {sym} tenant={row_tenant or ''}: {exc}",
+                    "WARNING",
+                )
 
     def _eval_row_in_context(
         self,
@@ -1285,9 +1459,14 @@ class ExitRealtimeHub:
         # skip _eval_row still get this path.
         try:
             from strategies.position_lock import attach_lock_from_ledger, auto_sell_blocked
-            from strategies.positions import get_position
+            from strategies.positions import get_position, has_position_amount, load_positions
 
-            live_pos = get_position(sym, tf) or pos
+            live_pos = get_position(sym, tf)
+            book_held = has_position_amount(pos) or float(pos.get("average_entry") or 0) > 0
+            if book_held and (not isinstance(live_pos, dict) or not has_position_amount(live_pos)):
+                load_positions()
+                live_pos = get_position(sym, tf)
+            live_pos = live_pos or pos
             live_pos = attach_lock_from_ledger(live_pos, sym, tf) or live_pos
             locked, _ = auto_sell_blocked(live_pos, "exit_ws")
             if locked:
@@ -2361,6 +2540,14 @@ def _refresh_loop(raw_getter: Callable[[], dict | None]) -> None:
             if is_exit_radar_sidecar_process():
                 _sync_positions_from_ledger()
             publish_open_book(hub, raw)
+            try:
+                hub.run_refresh_backstop()
+            except Exception as exc:
+                log(f"exit_realtime refresh backstop: {exc}", "WARNING")
+            try:
+                hub.publish_lot_snapshot()
+            except Exception as exc:
+                log(f"exit_realtime lot snapshot: {exc}", "WARNING")
             try:
                 hub.sync_correlated_tier_watch(raw)
             except Exception:
