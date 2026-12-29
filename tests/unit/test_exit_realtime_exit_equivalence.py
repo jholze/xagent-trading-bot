@@ -118,8 +118,11 @@ def _satellite_fire_seams():
         from core.tenant_context import tenant_context
         from strategies import positions as pm
 
-        with tenant_context(tid, scope="paper"):
-            pm._activate((tid, "paper"))
+        from core.tenant_context import resolve_tenant_scope
+
+        scope = resolve_tenant_scope()
+        with tenant_context(tid, scope=scope):
+            pm._activate((tid, scope))
             yield
 
     with patch("bus.locks.ledger_lock", lambda *_a, **_k: __import__("contextlib").nullcontext()), patch(
@@ -230,3 +233,90 @@ def test_short_trail_cover_survives_book_refresh(tenant_id):
     assert mock_ex.called
     kwargs = mock_ex.call_args.kwargs
     assert (kwargs.get("action") or "") == "COVER"
+
+
+def _seed_scope(tenant_id: str, scope: str, lot: dict) -> None:
+    from strategies import positions as pm
+
+    key = pm.get_key(SYM, "1h")
+    pm._position_stores.setdefault((tenant_id, scope), {})[key] = dict(lot)
+
+
+def _active_scope() -> str:
+    from core.tenant_context import resolve_tenant_scope
+
+    return resolve_tenant_scope()
+
+
+def test_leftover_scope_does_not_block_active_partial():
+    """Leftover paper marker must not hide an unmarked active-scope lot."""
+    active = _active_scope()
+    leftover = "paper" if active != "paper" else "live"
+    _seed_scope(
+        SATELLITE,
+        leftover,
+        _long(amount=50.0, peak_amount=100.0, sold_percent=0.5, hard_partial_stop_done=True),
+    )
+    _seed_scope(SATELLITE, active, _long(amount=100.0))
+    hub = _hub(sources=("stop_loss",))
+    hub.update_book([_row(SATELLITE, _long(amount=100.0))])
+    with _satellite_fire_seams(), patch(
+        "services.exit_realtime.hub.try_execute_trail_exit",
+        return_value={"ok": True, "executed": True, "message": "ok"},
+    ) as mock_ex, patch("services.exit_realtime.hub._log_event"):
+        hub.on_ticker(PAIR, 0.93, highest_bid="0.93")
+    mock_ex.assert_called()
+    assert (mock_ex.call_args.kwargs.get("action") or "") == "SELL_STOP_PARTIAL"
+
+
+def test_leftover_scope_does_not_sell_second_partial():
+    """Active-scope hard_partial_stop_done must win over an unmarked leftover lot."""
+    active = _active_scope()
+    leftover = "paper" if active != "paper" else "live"
+    _seed_scope(SATELLITE, leftover, _long(amount=100.0))
+    _seed_scope(
+        SATELLITE,
+        active,
+        _long(amount=50.0, peak_amount=100.0, sold_percent=0.5, hard_partial_stop_done=True),
+    )
+    hub = _hub(sources=("stop_loss",))
+    hub.update_book([_row(SATELLITE, _long(amount=100.0))])
+    with _satellite_fire_seams(), patch(
+        "services.exit_realtime.hub.try_execute_trail_exit"
+    ) as mock_ex:
+        hub.on_ticker(PAIR, 0.93, highest_bid="0.93")
+    mock_ex.assert_not_called()
+
+
+def test_leftover_scope_grace_does_not_hold_active_lot():
+    """Leftover DCA grace must not suppress a partial on the active-scope lot."""
+    recent = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    active = _active_scope()
+    leftover = "paper" if active != "paper" else "live"
+    _seed_scope(SATELLITE, leftover, _long(amount=100.0, last_dca_at=recent))
+    _seed_scope(SATELLITE, active, _long(amount=100.0))
+    hub = _hub(sources=("stop_loss",))
+    hub.update_book([_row(SATELLITE, _long(amount=100.0))])
+    with _satellite_fire_seams(), patch(
+        "services.exit_realtime.hub.try_execute_trail_exit",
+        return_value={"ok": True, "executed": True, "message": "ok"},
+    ) as mock_ex, patch("services.exit_realtime.hub._log_event"):
+        hub.on_ticker(PAIR, 0.93, highest_bid="0.93")
+    mock_ex.assert_called()
+
+
+def test_leftover_scope_lock_does_not_block_active_unlock():
+    """A leftover locked store must not hide an unlocked active-scope lot."""
+    locked = {"enabled": True, "modes": ["no_auto_sell"], "reason": "hold"}
+    active = _active_scope()
+    leftover = "paper" if active != "paper" else "live"
+    _seed_scope(SATELLITE, leftover, _long(amount=100.0, high=1.25, lock=locked))
+    _seed_scope(SATELLITE, active, _long(amount=100.0, high=1.25))
+    hub = _hub(sources=("trailing_stop",))
+    hub.update_book([_row(SATELLITE, _long(amount=100.0, high=1.25, lock=locked))])
+    with _satellite_fire_seams(), patch(
+        "services.exit_realtime.hub.try_execute_trail_exit",
+        return_value={"ok": True, "executed": True, "message": "ok"},
+    ) as mock_ex, patch("services.exit_realtime.hub._log_event"):
+        hub.on_ticker(PAIR, 1.10, highest_bid="1.10")
+    mock_ex.assert_called()

@@ -136,6 +136,8 @@ class ExitRealtimeHub:
         self._book: dict[str, dict[str, Any]] = {}
         # WS trailing extremes survive update_book. Keyed like the book.
         self._trail_extremes: dict[tuple[str, str], dict[str, float]] = {}
+        # Ledger scope last resolved by book refresh / tenant context.
+        self._tenant_scopes: dict[str, str] = {}
         self._gate_to_symbol: dict[str, str] = {}
         # Identify watch (non-position); unioned into subscribe set
         self._watch_symbols: set[str] = set()
@@ -801,13 +803,43 @@ class ExitRealtimeHub:
                 pos["recent_low"] = low
             self._note_trail_extreme(key, recent_low=low)
 
+    def remember_tenant_scope(self, tenant_id: str, scope: str) -> None:
+        tid = str(tenant_id or "").strip()
+        sc = str(scope or "").strip()
+        if tid and sc:
+            self._tenant_scopes[tid] = sc
+
+    def _active_ledger_scope(self, tenant_id: str) -> str | None:
+        """Active ledger scope for RAM reads. None means unknown: do not guess.
+
+        Same resolution as staging tenant_cycle_context: demo mode uses the
+        runtime scope; otherwise a satellite uses the scope recorded when the
+        book was refreshed. A missing satellite scope is unknown.
+        """
+        from core.tenant_context import DEFAULT_TENANT
+        from core.tenant_routing import _effective_ledger_scope
+        from data_manager import is_demo_mode
+
+        tid = str(tenant_id or "").strip() or DEFAULT_TENANT
+        cached = str(self._tenant_scopes.get(tid) or "").strip()
+        if cached:
+            return cached
+        if tid == DEFAULT_TENANT or is_demo_mode():
+            scope = str(_effective_ledger_scope(None) or "").strip()
+            return scope or None
+        return None
+
     def _ram_lot(
         self,
         tenant_id: str | None,
         symbol: str,
         timeframe: str,
     ) -> dict[str, Any] | None:
-        """Copy the in-memory lot for this tenant. No Mongo and no store activate."""
+        """Copy the RAM lot for this tenant's active ledger scope only.
+
+        Never returns a leftover store from another scope. No Mongo and no
+        store activate. None means the active-scope key is absent.
+        """
         try:
             from core.tenant_context import DEFAULT_TENANT
             from strategies import positions as pm
@@ -815,25 +847,46 @@ class ExitRealtimeHub:
 
             tid = str(tenant_id or "").strip() or DEFAULT_TENANT
             pos_key = get_key(symbol, timeframe)
+            scope = self._active_ledger_scope(tid)
+            if not scope:
+                return None
             with pm._positions_lock:
                 if tid == DEFAULT_TENANT:
                     lot = pm.positions.get(pos_key)
                     return dict(lot) if isinstance(lot, dict) else None
-                found: dict[str, Any] | None = None
-                for (store_tid, _scope), store in list(pm._position_stores.items()):
-                    if store_tid != tid or not isinstance(store, dict):
-                        continue
-                    lot = store.get(pos_key)
-                    if isinstance(lot, dict):
-                        found = dict(lot)
-                        try:
-                            if float(lot.get("amount") or 0) > 0:
-                                return found
-                        except (TypeError, ValueError):
-                            return found
-                return found
+                store = pm._position_stores.get((tid, scope))
+                if not isinstance(store, dict):
+                    return None
+                lot = store.get(pos_key)
+                return dict(lot) if isinstance(lot, dict) else None
         except Exception as exc:
             log(f"exit_realtime RAM lot read {symbol}: {exc}", "WARNING")
+            return None
+
+    def _ram_lot_via_tenant_context(
+        self,
+        tenant_id: str,
+        symbol: str,
+        timeframe: str,
+    ) -> dict[str, Any] | None:
+        """Authoritative RAM read when the active scope is unknown."""
+        try:
+            from core.tenant_context import resolve_tenant_scope
+            from strategies.positions import get_position, has_position_amount
+
+            with self._row_tenant_context(tenant_id):
+                self.remember_tenant_scope(tenant_id, resolve_tenant_scope())
+                lot = get_position(symbol, timeframe)
+                if isinstance(lot, dict) and (
+                    has_position_amount(lot) or float(lot.get("average_entry") or 0) > 0
+                ):
+                    return dict(lot)
+                return None
+        except Exception as exc:
+            log(
+                f"exit_realtime tenant-context RAM read {symbol} tenant={tenant_id}: {exc}",
+                "WARNING",
+            )
             return None
 
     def _overlay_ram_lot(
@@ -1068,7 +1121,13 @@ class ExitRealtimeHub:
         # Live RAM is authoritative for exit markers and lock/unlock. The
         # book snapshot can be up to book_refresh_sec old. RAM reads do not
         # activate a tenant store and do not touch Mongo.
-        ram = self._ram_lot(row_tenant, sym, tf)
+        if (
+            row_tenant
+            and self._active_ledger_scope(row_tenant) is None
+        ):
+            ram = self._ram_lot_via_tenant_context(row_tenant, sym, tf)
+        else:
+            ram = self._ram_lot(row_tenant, sym, tf)
         try:
             from strategies.positions import has_position_amount
 
@@ -2054,6 +2113,14 @@ def _load_open_book(raw: dict | None) -> list[dict[str, Any]]:
     for tid in iter_price_cycle_tenants():
         try:
             with restoring_tenant_cycle_context(tid):
+                try:
+                    from core.tenant_context import resolve_tenant_scope
+
+                    hub = get_hub()
+                    if hub is not None:
+                        hub.remember_tenant_scope(tid, resolve_tenant_scope())
+                except Exception as exc:
+                    log(f"exit_realtime scope cache tenant={tid}: {exc}", "WARNING")
                 cfg = get_bot_config()
                 if (not sidecar) and tid == DEFAULT_TENANT:
                     # Bot process: load_positions() store.clear()s the live
@@ -2100,6 +2167,14 @@ def _sync_positions_from_ledger() -> None:
                 try:
                     with tenant_cycle_context(tid):
                         load_positions(tenant_id=tid)
+                        try:
+                            from core.tenant_context import resolve_tenant_scope
+
+                            hub = get_hub()
+                            if hub is not None:
+                                hub.remember_tenant_scope(tid, resolve_tenant_scope())
+                        except Exception as exc:
+                            log(f"exit_realtime scope cache tenant={tid}: {exc}", "WARNING")
                 except Exception as exc:
                     log(f"exit_realtime ledger sync tenant={tid}: {exc}", "DEBUG")
     except Exception as exc:
