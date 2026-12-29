@@ -138,6 +138,8 @@ class ExitRealtimeHub:
         self._trail_extremes: dict[tuple[str, str], dict[str, float]] = {}
         # Ledger scope last resolved by book refresh / tenant context.
         self._tenant_scopes: dict[str, str] = {}
+        self._demo_mode_at_refresh: bool | None = None
+        self._auth_eval_at: dict[tuple[str, str], float] = {}
         self._gate_to_symbol: dict[str, str] = {}
         # Identify watch (non-position); unioned into subscribe set
         self._watch_symbols: set[str] = set()
@@ -808,6 +810,12 @@ class ExitRealtimeHub:
         sc = str(scope or "").strip()
         if tid and sc:
             self._tenant_scopes[tid] = sc
+        try:
+            from data_manager import is_demo_mode
+
+            self._demo_mode_at_refresh = bool(is_demo_mode())
+        except Exception as exc:
+            log(f"exit_realtime demo flag cache: {exc}", "WARNING")
 
     def _active_ledger_scope(self, tenant_id: str) -> str | None:
         """Active ledger scope for RAM reads. None means unknown: do not guess.
@@ -821,12 +829,14 @@ class ExitRealtimeHub:
         from data_manager import is_demo_mode
 
         tid = str(tenant_id or "").strip() or DEFAULT_TENANT
-        cached = str(self._tenant_scopes.get(tid) or "").strip()
-        if cached:
-            return cached
+        # Demo mode and the default tenant resolve in memory. A remembered
+        # satellite scope is used only when the current scope needs Mongo.
         if tid == DEFAULT_TENANT or is_demo_mode():
             scope = str(_effective_ledger_scope(None) or "").strip()
             return scope or None
+        cached = str(self._tenant_scopes.get(tid) or "").strip()
+        if cached:
+            return cached
         return None
 
     def _ram_lot(
@@ -1061,6 +1071,151 @@ class ExitRealtimeHub:
                 pos["recent_low"] = price
             row["recent_low"] = price
 
+    def _auth_key(self, tenant_id: str | None, symbol: str) -> tuple[str, str]:
+        return (str(tenant_id or "").strip(), str(symbol or ""))
+
+    def _stamp_authoritative_eval(self, tenant_id: str | None, symbol: str) -> None:
+        self._auth_eval_at[self._auth_key(tenant_id, symbol)] = time.monotonic()
+
+    def _backstop_due(self, tenant_id: str | None, symbol: str) -> bool:
+        cfg = exit_realtime_config(self._raw)
+        try:
+            interval = float(cfg.get("book_refresh_sec", 30) or 30)
+        except (TypeError, ValueError):
+            interval = 30.0
+        if interval <= 0:
+            return True
+        last = self._auth_eval_at.get(self._auth_key(tenant_id, symbol))
+        if last is None:
+            # First sight starts the interval. The refresh backstop runs after
+            # book_refresh_sec, so a non-firing tick in between stays off Mongo.
+            self._stamp_authoritative_eval(tenant_id, symbol)
+            return False
+        return (time.monotonic() - last) >= interval
+
+    def _scope_needs_authoritative(self, tenant_id: str | None) -> bool:
+        try:
+            from data_manager import is_demo_mode
+
+            demo_now = bool(is_demo_mode())
+        except Exception as exc:
+            log(f"exit_realtime demo flag read: {exc}", "WARNING")
+            return True
+        if self._demo_mode_at_refresh is not None and demo_now != self._demo_mode_at_refresh:
+            return True
+        tid = str(tenant_id or "").strip()
+        if not tid:
+            return False
+        current = self._active_ledger_scope(tid)
+        if current is None:
+            return True
+        cached = str(self._tenant_scopes.get(tid) or "").strip()
+        if cached and cached != current:
+            return True
+        return False
+
+    def _ram_prefilter_non_firing(
+        self,
+        sym: str,
+        price: float,
+        snapshot: dict[str, Any],
+        *,
+        row_tenant: str | None,
+        highest_bid: Any = None,
+    ) -> bool:
+        """True only when RAM says this fresh tick cannot exit.
+
+        A would-fire, unknown scope, demo/scope mismatch, or refresh backstop
+        returns False so the caller runs the staging decision.
+        """
+        if self._scope_needs_authoritative(row_tenant):
+            return False
+        if self._backstop_due(row_tenant, sym):
+            return False
+        tf = str(snapshot.get("timeframe") or "1h")
+        ram = self._ram_lot(row_tenant, sym, tf)
+        snap = dict(snapshot.get("position") or {})
+        try:
+            from strategies.positions import has_position_amount
+
+            if isinstance(ram, dict) and not has_position_amount(ram):
+                if float(ram.get("average_entry") or 0) > 0:
+                    return True
+                ram = None
+        except Exception as exc:
+            log(f"exit_realtime RAM prefilter {sym}: {exc}", "WARNING")
+            return False
+        lot = self._overlay_ram_lot(snap, ram if isinstance(ram, dict) else None)
+        if ram is None and not snap:
+            return False
+        if self._cached_lot_blocks_auto_sell(lot):
+            return True
+        try:
+            from strategies.short_math import is_short as _lot_is_short
+
+            short_lot = bool(_lot_is_short(lot))
+        except Exception as exc:
+            log(f"exit_realtime RAM prefilter side {sym}: {exc}", "WARNING")
+            return False
+        if short_lot:
+            return not self._ram_short_would_cover(sym, price, lot)
+        cfg = exit_realtime_config(self._raw)
+        sources = exit_realtime_sources(self._raw)
+        atr = float(snapshot.get("atr_pct") or cfg.get("default_atr_pct", 3.0) or 3.0)
+        params = dict(snapshot.get("strategy_params") or {})
+        events = evaluate_would_sells(
+            symbol=sym,
+            timeframe=tf,
+            price=price,
+            position=lot,
+            strategy_params=params,
+            sources=sources,
+            atr_pct=atr,
+            bid=highest_bid,
+            stop_position=lot,
+        )
+        for ev in events:
+            if ev.get("skip") or ev.get("error") or ev.get("action"):
+                return False
+        return True
+
+    def _ram_short_would_cover(self, sym: str, price: float, lot: dict[str, Any]) -> bool:
+        try:
+            from datetime import datetime, timezone
+
+            from strategies.climax_fade import (
+                climax_cover_decision,
+                climax_fade_config,
+                is_climax_lot,
+            )
+
+            if is_climax_lot(lot):
+                cfg = climax_fade_config(self._raw if isinstance(self._raw, dict) else None)
+                hit = climax_cover_decision(
+                    lot,
+                    closed_4h_close=None,
+                    mark=price,
+                    now=datetime.now(timezone.utc),
+                    cfg=cfg,
+                    ws_tick=True,
+                )
+                return bool(hit)
+            from strategies.short_cover import evaluate_short_cover
+            from strategies.short_cover_wiring import sandbox_cover_inputs
+
+            cover_raw = self._raw if isinstance(self._raw, dict) else None
+            hit = evaluate_short_cover(
+                lot,
+                price,
+                symbol=sym,
+                config_raw=cover_raw,
+                **sandbox_cover_inputs(lot, cover_raw),
+            )
+            return bool(hit)
+        except Exception as exc:
+            log(f"exit_realtime RAM short prefilter {sym}: {exc}", "WARNING")
+            return True
+
     def _eval_row(
         self,
         sym: str,
@@ -1071,22 +1226,29 @@ class ExitRealtimeHub:
         time_ms: Any = None,
     ) -> None:
         row_tenant = str(snapshot.get("tenant_id") or "").strip() or None
-        # Stale ticks never enter tenant context or Mongo. Fresh ticks
-        # evaluate from the cached open book; tenant context is restored
-        # only when an exit would actually fire.
+        # Stale ticks never enter tenant context or Mongo. RAM may only
+        # decide that a fresh tick is clearly non-firing. Any would-fire,
+        # scope mismatch, or refresh backstop uses the staging decision
+        # under tenant context.
         if self._skip_stale_tick(
             sym, price, snapshot, row_tenant=row_tenant, time_ms=time_ms
         ):
             return
-        self._eval_row_in_context(
-            sym,
-            price,
-            snapshot,
-            row_tenant=row_tenant,
-            highest_bid=highest_bid,
-            time_ms=time_ms,
-            stale_already_checked=True,
-        )
+        if self._ram_prefilter_non_firing(
+            sym, price, snapshot, row_tenant=row_tenant, highest_bid=highest_bid
+        ):
+            return
+        with self._row_tenant_context(row_tenant):
+            self._eval_row_in_context(
+                sym,
+                price,
+                snapshot,
+                row_tenant=row_tenant,
+                highest_bid=highest_bid,
+                time_ms=time_ms,
+                stale_already_checked=True,
+            )
+        self._stamp_authoritative_eval(row_tenant, sym)
 
     def _eval_row_in_context(
         self,
@@ -1118,35 +1280,37 @@ class ExitRealtimeHub:
         pos = dict(snapshot.get("position") or {})
         row_tenant = str(snapshot.get("tenant_id") or "").strip() or None
 
-        # Live RAM is authoritative for exit markers and lock/unlock. The
-        # book snapshot can be up to book_refresh_sec old. RAM reads do not
-        # activate a tenant store and do not touch Mongo.
-        if (
-            row_tenant
-            and self._active_ledger_scope(row_tenant) is None
-        ):
-            ram = self._ram_lot_via_tenant_context(row_tenant, sym, tf)
-        else:
-            ram = self._ram_lot(row_tenant, sym, tf)
+        # Authoritative staging decision: live lot + ledger lock, inside
+        # the tenant context opened by _eval_row. Direct test callers that
+        # skip _eval_row still get this path.
         try:
-            from strategies.positions import has_position_amount
+            from strategies.position_lock import attach_lock_from_ledger, auto_sell_blocked
+            from strategies.positions import get_position
 
-            ram_closed = (
-                isinstance(ram, dict)
-                and not has_position_amount(ram)
-                and float(ram.get("average_entry") or 0) > 0
-            )
-            if ram_closed:
+            live_pos = get_position(sym, tf) or pos
+            live_pos = attach_lock_from_ledger(live_pos, sym, tf) or live_pos
+            locked, _ = auto_sell_blocked(live_pos, "exit_ws")
+            if locked:
                 return
-            if isinstance(ram, dict) and not has_position_amount(ram):
-                ram = None
         except Exception as exc:
-            log(f"exit_realtime RAM amount check {sym}: {exc}", "WARNING")
+            log(f"exit_realtime authoritative lock check fail-closed {sym}: {exc}", "WARNING")
             return
-        live_for_side = self._overlay_ram_lot(pos, ram)
-        pos = dict(live_for_side)
-        if self._cached_lot_blocks_auto_sell(live_for_side):
-            return
+        live_for_side = dict(live_pos)
+        # Trail eval stays on the book snapshot, as staging did. Hard-stop
+        # and short cover read the live lot.
+        if pos.get("recent_high") and not live_for_side.get("recent_high"):
+            live_for_side["recent_high"] = pos["recent_high"]
+        if pos.get("recent_low"):
+            try:
+                live_low = float(live_for_side.get("recent_low") or 0)
+            except (TypeError, ValueError):
+                live_low = 0.0
+            try:
+                snap_low = float(pos.get("recent_low") or 0)
+            except (TypeError, ValueError):
+                snap_low = 0.0
+            if snap_low > 0 and (live_low <= 0 or snap_low < live_low):
+                live_for_side["recent_low"] = snap_low
 
         short_lot = False
         try:

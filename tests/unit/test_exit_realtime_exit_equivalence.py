@@ -320,3 +320,58 @@ def test_leftover_scope_lock_does_not_block_active_unlock():
     ) as mock_ex, patch("services.exit_realtime.hub._log_event"):
         hub.on_ticker(PAIR, 1.10, highest_bid="1.10")
     mock_ex.assert_called()
+
+
+def test_demo_flag_flip_uses_marked_demo_lot(monkeypatch):
+    """A remembered paper scope must not sell a demo lot already marked at 50."""
+    marked = _long(amount=50.0, peak_amount=100.0, sold_percent=0.5, hard_partial_stop_done=True)
+    unmarked = _long(amount=100.0)
+    _seed_scope(SATELLITE, "paper", unmarked)
+    _seed_scope(SATELLITE, "demo", marked)
+    hub = _hub(sources=("stop_loss",))
+    hub.remember_tenant_scope(SATELLITE, "paper")
+    hub.update_book([_row(SATELLITE, unmarked)])
+    monkeypatch.setenv("DEMO_MODE", "1")
+    with _satellite_fire_seams(), patch(
+        "services.exit_realtime.hub.try_execute_trail_exit"
+    ) as mock_ex:
+        hub.on_ticker(PAIR, 0.93, highest_bid="0.93")
+    mock_ex.assert_not_called()
+
+
+def test_ledger_scope_change_uses_marked_live_lot(monkeypatch):
+    """After the tenant scope moves to live, a marked live lot at 50 stays held."""
+    monkeypatch.setenv("DEMO_MODE", "0")
+    marked = _long(amount=50.0, peak_amount=100.0, sold_percent=0.5, hard_partial_stop_done=True)
+    unmarked = _long(amount=100.0)
+    _seed_scope(SATELLITE, "paper", unmarked)
+    _seed_scope(SATELLITE, "live", marked)
+    hub = _hub(sources=("stop_loss",))
+    hub.remember_tenant_scope(SATELLITE, "paper")
+    hub.update_book([_row(SATELLITE, unmarked)])
+    # Ledger scope is now live. The remembered paper scope is stale until refresh.
+    with _satellite_fire_seams(), patch(
+        "core.tenant_context.resolve_tenant_scope", return_value="live"
+    ), patch(
+        "services.exit_realtime.hub.try_execute_trail_exit"
+    ) as mock_ex:
+        hub.on_ticker(PAIR, 0.93, highest_bid="0.93")
+    mock_ex.assert_not_called()
+
+
+def test_ram_would_fire_routes_through_authoritative_decision():
+    """RAM may say partial, but the fire decision reads the authoritative lot."""
+    unmarked = _long(amount=100.0)
+    marked = _long(amount=50.0, peak_amount=100.0, sold_percent=0.5, hard_partial_stop_done=True)
+    _seed_ram("default", unmarked)
+    hub = _hub(sources=("stop_loss",))
+    hub.update_book([_row("default", unmarked)])
+    with patch(
+        "strategies.positions.get_position", return_value=dict(marked)
+    ), patch(
+        "strategies.position_lock.attach_lock_from_ledger", side_effect=lambda pos, *a, **k: pos
+    ), patch(
+        "services.exit_realtime.hub.try_execute_trail_exit"
+    ) as mock_ex:
+        hub.on_ticker(PAIR, 0.93, highest_bid="0.93")
+    mock_ex.assert_not_called()
