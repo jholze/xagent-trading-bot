@@ -122,6 +122,122 @@ def test_ledger_reload_does_not_hold_positions_lock_during_mongo():
     assert waited < 0.5, f"positions lock held across ledger reload ({waited:.2f}s)"
 
 
+def test_reload_does_not_restore_marker_written_during_reload():
+    from strategies import positions as pm
+
+    key = pm.get_key(SYM, "1h")
+    pm.positions[key] = {
+        "amount": 100.0,
+        "average_entry": 50000.0,
+        "side": "long",
+        "peak_amount": 100.0,
+        "sold_percent": 0.0,
+        "hard_partial_stop_done": False,
+    }
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_orders(*_a, **_k):
+        started.set()
+        release.wait(5)
+        return {
+            key: {
+                "amount": 100.0,
+                "average_entry": 50000.0,
+                "hard_partial_stop_done": False,
+            }
+        }
+
+    def loader():
+        with patch(
+            "services.ledger_sync._build_positions_snapshot_from_orders",
+            side_effect=slow_orders,
+        ), patch(
+            "data_manager.load_positions_document",
+            return_value={"positions": {}},
+        ), patch(
+            "strategies.positions.flush_positions",
+        ):
+            pm.load_positions(tenant_id="default")
+
+    thread = threading.Thread(target=loader)
+    thread.start()
+    assert started.wait(2)
+    pm.set_position_field(SYM, "1h", "amount", 50.0)
+    pm.set_position_field(SYM, "1h", "hard_partial_stop_done", True)
+    release.set()
+    thread.join(3)
+    lot = pm.positions[key]
+    assert float(lot["amount"]) == 50.0
+    assert lot["hard_partial_stop_done"] is True
+
+
+def test_lock_write_during_reload_does_not_deadlock():
+    from strategies import positions as pm
+
+    key = pm.get_key(SYM, "1h")
+    pm.positions[key] = {
+        "amount": 1.0,
+        "average_entry": 50000.0,
+        "side": "long",
+        "peak_amount": 1.0,
+    }
+    store_key = pm._resolve_store_key(None, "default")
+    pm._positions_state[store_key] = "unknown"
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_orders(*_a, **_k):
+        started.set()
+        release.wait(5)
+        return {key: dict(pm.positions[key])}
+
+    def holder():
+        with patch(
+            "services.ledger_sync._build_positions_snapshot_from_orders",
+            side_effect=slow_orders,
+        ), patch(
+            "data_manager.load_positions_document",
+            return_value={"positions": {}},
+        ), patch("strategies.positions.flush_positions"):
+            pm.load_positions(tenant_id="default")
+
+    threading.Thread(target=holder, daemon=True).start()
+    assert started.wait(2)
+    done = threading.Event()
+    err: list[BaseException] = []
+
+    def writer():
+        try:
+            from core.tenant_context import tenant_context
+
+            with tenant_context("default", scope=store_key[1]), patch(
+                "strategies.positions._do_save_positions"
+            ), patch(
+                "strategies.positions._document_lock_matches", return_value=True
+            ):
+                pm.set_position_lock(
+                    SYM,
+                    "1h",
+                    {"enabled": True, "modes": ["no_auto_sell"], "reason": "hold"},
+                )
+        except BaseException as exc:
+            err.append(exc)
+        finally:
+            done.set()
+
+    thread = threading.Thread(target=writer)
+    thread.start()
+    # The writer waits for the in-flight reload, then finishes. On 2ccdf599
+    # it held _positions_lock while waiting, and the reload waited for that
+    # lock, so neither thread finished.
+    release.set()
+    finished = done.wait(2.0)
+    thread.join(2.0)
+    assert finished, "lock write deadlocked behind the reload"
+    assert err == []
+
+
 def test_refresh_backstop_uses_authoritative_path_off_the_tick():
     hub = _hub()
     hub.handle_ws_message(_frame(int(time.time() * 1000)))

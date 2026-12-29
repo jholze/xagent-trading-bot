@@ -142,6 +142,11 @@ class ExitRealtimeHub:
         # Authoritative eval and fires share this lock. The refresh backstop
         # runs on the refresh thread so the WS reader is not held in Mongo.
         self._eval_lock = threading.Lock()
+        # Would-fire decisions run here so the WS reader never touches Mongo.
+        self._decision_q: list[dict[str, Any]] = []
+        self._decision_inflight: set[tuple[str, str]] = set()
+        self._decision_cv = threading.Condition()
+        self._decision_thread: threading.Thread | None = None
         self._gate_to_symbol: dict[str, str] = {}
         # Identify watch (non-position); unioned into subscribe set
         self._watch_symbols: set[str] = set()
@@ -554,6 +559,7 @@ class ExitRealtimeHub:
             target=self._run_loop, name="exit-realtime-ws", daemon=True
         )
         self._thread.start()
+        self._start_decision_worker()
         if self._watchdog_thread is None or not self._watchdog_thread.is_alive():
             self._watchdog_thread = threading.Thread(
                 target=self._watchdog_loop, name="exit-realtime-watchdog", daemon=True
@@ -565,6 +571,8 @@ class ExitRealtimeHub:
 
     def stop(self) -> None:
         self._stop.set()
+        with self._decision_cv:
+            self._decision_cv.notify_all()
         app = self._app
         if app is not None:
             try:
@@ -1222,14 +1230,93 @@ class ExitRealtimeHub:
             sym, price, snapshot, row_tenant=row_tenant, highest_bid=highest_bid
         ):
             return
+        self._enqueue_authoritative(
+            sym,
+            price,
+            snapshot,
+            row_tenant=row_tenant,
+            highest_bid=highest_bid,
+            time_ms=time_ms,
+        )
+
+    def _start_decision_worker(self) -> None:
+        if self._decision_thread is not None and self._decision_thread.is_alive():
+            return
+        self._decision_thread = threading.Thread(
+            target=self._decision_loop, name="exit-realtime-decide", daemon=True
+        )
+        self._decision_thread.start()
+
+    def _decision_key(self, tenant_id: str | None, symbol: str) -> tuple[str, str]:
+        return (str(tenant_id or "").strip(), str(symbol or ""))
+
+    def _enqueue_authoritative(
+        self,
+        sym: str,
+        price: float,
+        snapshot: dict[str, Any],
+        *,
+        row_tenant: str | None,
+        highest_bid: Any = None,
+        time_ms: Any = None,
+    ) -> None:
+        key = self._decision_key(row_tenant, sym)
+        item = {
+            "sym": sym,
+            "price": price,
+            "snapshot": snapshot,
+            "row_tenant": row_tenant,
+            "highest_bid": highest_bid,
+            "time_ms": time_ms,
+            "key": key,
+        }
+        worker = self._decision_thread
+        if worker is None or not worker.is_alive():
+            # Unit tests call on_ticker without hub.start(). Keep that path
+            # synchronous. A started hub never decides on the WS thread.
+            self._run_authoritative(item)
+            return
+        with self._decision_cv:
+            if key in self._decision_inflight:
+                return
+            self._decision_inflight.add(key)
+            self._decision_q.append(item)
+            self._decision_cv.notify()
+
+    def _decision_loop(self) -> None:
+        while not self._stop.is_set():
+            with self._decision_cv:
+                while not self._decision_q and not self._stop.is_set():
+                    self._decision_cv.wait(timeout=0.5)
+                if self._stop.is_set():
+                    return
+                item = self._decision_q.pop(0)
+            try:
+                self._run_authoritative(item)
+            except Exception as exc:
+                log(f"exit_realtime decision worker: {exc}", "WARNING")
+            finally:
+                with self._decision_cv:
+                    self._decision_inflight.discard(item["key"])
+
+    def _run_authoritative(self, item: dict[str, Any]) -> None:
+        time_ms = item.get("time_ms")
+        if time_ms is not None and self._skip_stale_tick(
+            item["sym"],
+            float(item["price"]),
+            item["snapshot"],
+            row_tenant=item.get("row_tenant"),
+            time_ms=time_ms,
+        ):
+            return
         with self._eval_lock:
-            with self._row_tenant_context(row_tenant):
+            with self._row_tenant_context(item.get("row_tenant")):
                 self._eval_row_in_context(
-                    sym,
-                    price,
-                    snapshot,
-                    row_tenant=row_tenant,
-                    highest_bid=highest_bid,
+                    item["sym"],
+                    float(item["price"]),
+                    item["snapshot"],
+                    row_tenant=item.get("row_tenant"),
+                    highest_bid=item.get("highest_bid"),
                     time_ms=time_ms,
                     stale_already_checked=True,
                 )
@@ -1279,17 +1366,14 @@ class ExitRealtimeHub:
                 pos["recent_low"] = row["recent_low"]
             row_tenant = str(row.get("tenant_id") or "").strip() or None
             try:
-                with self._eval_lock:
-                    with self._row_tenant_context(row_tenant):
-                        self._eval_row_in_context(
-                            sym,
-                            price,
-                            snapshot,
-                            row_tenant=row_tenant,
-                            highest_bid=bids.get(sym, price),
-                            time_ms=None,
-                            stale_already_checked=True,
-                        )
+                self._enqueue_authoritative(
+                    sym,
+                    price,
+                    snapshot,
+                    row_tenant=row_tenant,
+                    highest_bid=bids.get(sym, price),
+                    time_ms=None,
+                )
             except Exception as exc:
                 log(
                     f"exit_realtime refresh backstop {sym} tenant={row_tenant or ''}: {exc}",
