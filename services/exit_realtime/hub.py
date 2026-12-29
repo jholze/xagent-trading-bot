@@ -139,7 +139,9 @@ class ExitRealtimeHub:
         # Ledger scope last resolved by book refresh / tenant context.
         self._tenant_scopes: dict[str, str] = {}
         self._demo_mode_at_refresh: bool | None = None
-        self._auth_eval_at: dict[tuple[str, str], float] = {}
+        # Authoritative eval and fires share this lock. The refresh backstop
+        # runs on the refresh thread so the WS reader is not held in Mongo.
+        self._eval_lock = threading.Lock()
         self._gate_to_symbol: dict[str, str] = {}
         # Identify watch (non-position); unioned into subscribe set
         self._watch_symbols: set[str] = set()
@@ -155,6 +157,7 @@ class ExitRealtimeHub:
         # Action that opened the venue-minimum pause, keyed like that cooldown.
         self._below_min_action: dict[str, str] = {}
         self._last_prices: dict[str, float] = {}
+        self._last_bids: dict[str, Any] = {}
         self._connected = False
         self._ws: Any = None
         self._subscribed: set[str] = set()
@@ -652,6 +655,8 @@ class ExitRealtimeHub:
                 or from_gate_pair(gate_pair)
             )
             self._last_prices[sym] = float(price)
+            if highest_bid is not None:
+                self._last_bids[sym] = highest_bid
             in_watch = sym in self._watch_symbols or gate_pair in self._watch_gate
             in_ct = sym in self._ct_watch_symbols or gate_pair in self._ct_watch_gate
             snapshots: list[dict[str, Any]] = []
@@ -1071,28 +1076,6 @@ class ExitRealtimeHub:
                 pos["recent_low"] = price
             row["recent_low"] = price
 
-    def _auth_key(self, tenant_id: str | None, symbol: str) -> tuple[str, str]:
-        return (str(tenant_id or "").strip(), str(symbol or ""))
-
-    def _stamp_authoritative_eval(self, tenant_id: str | None, symbol: str) -> None:
-        self._auth_eval_at[self._auth_key(tenant_id, symbol)] = time.monotonic()
-
-    def _backstop_due(self, tenant_id: str | None, symbol: str) -> bool:
-        cfg = exit_realtime_config(self._raw)
-        try:
-            interval = float(cfg.get("book_refresh_sec", 30) or 30)
-        except (TypeError, ValueError):
-            interval = 30.0
-        if interval <= 0:
-            return True
-        last = self._auth_eval_at.get(self._auth_key(tenant_id, symbol))
-        if last is None:
-            # First sight starts the interval. The refresh backstop runs after
-            # book_refresh_sec, so a non-firing tick in between stays off Mongo.
-            self._stamp_authoritative_eval(tenant_id, symbol)
-            return False
-        return (time.monotonic() - last) >= interval
-
     def _scope_needs_authoritative(self, tenant_id: str | None) -> bool:
         try:
             from data_manager import is_demo_mode
@@ -1130,8 +1113,9 @@ class ExitRealtimeHub:
         """
         if self._scope_needs_authoritative(row_tenant):
             return False
-        if self._backstop_due(row_tenant, sym):
-            return False
+        # The refresh backstop runs on the refresh thread. Doing that Mongo
+        # reload here stalls the WS reader until queued frames are older
+        # than max_tick_age_sec.
         tf = str(snapshot.get("timeframe") or "1h")
         ram = self._ram_lot(row_tenant, sym, tf)
         snap = dict(snapshot.get("position") or {})
@@ -1238,17 +1222,79 @@ class ExitRealtimeHub:
             sym, price, snapshot, row_tenant=row_tenant, highest_bid=highest_bid
         ):
             return
-        with self._row_tenant_context(row_tenant):
-            self._eval_row_in_context(
-                sym,
-                price,
-                snapshot,
-                row_tenant=row_tenant,
-                highest_bid=highest_bid,
-                time_ms=time_ms,
-                stale_already_checked=True,
-            )
-        self._stamp_authoritative_eval(row_tenant, sym)
+        with self._eval_lock:
+            with self._row_tenant_context(row_tenant):
+                self._eval_row_in_context(
+                    sym,
+                    price,
+                    snapshot,
+                    row_tenant=row_tenant,
+                    highest_bid=highest_bid,
+                    time_ms=time_ms,
+                    stale_already_checked=True,
+                )
+
+    def run_refresh_backstop(self) -> None:
+        """Authoritative eval for each held symbol, off the WS reader thread.
+
+        A RAM prefilter can hide an exit for at most one refresh interval.
+        This pass uses the last fresh tick price and the staging decision
+        under tenant context. It does not run on the socket thread, so a
+        ledger reload cannot age the next Gate frame past max_tick_age_sec.
+        """
+        cfg = exit_realtime_config(self._raw)
+        max_age = _cfg_float(cfg, "max_tick_age_sec", DEFAULT_MAX_TICK_AGE_SEC)
+        now_m = time.monotonic()
+        with self._pos_lock:
+            rows = [dict(row) for row in self._book.values()]
+            prices = dict(self._last_prices)
+            bids = dict(self._last_bids)
+            pair_ticks = dict(self._pair_last_tick)
+        for row in rows:
+            sym = str(row.get("symbol") or "")
+            if not sym:
+                continue
+            price = float(prices.get(sym) or 0)
+            if price <= 0:
+                continue
+            pair = to_gate_pair(sym)
+            last_tick = pair_ticks.get(pair)
+            if last_tick is None:
+                continue
+            if max_age > 0 and (now_m - last_tick) > max_age:
+                continue
+            snapshot = {
+                "symbol": sym,
+                "timeframe": row.get("timeframe"),
+                "tenant_id": row.get("tenant_id"),
+                "strategy_params": dict(row.get("strategy_params") or {}),
+                "atr_pct": row.get("atr_pct"),
+                "position": dict(row.get("position") or {}),
+                "recent_high": row.get("recent_high"),
+            }
+            pos = snapshot["position"]
+            if snapshot.get("recent_high"):
+                pos["recent_high"] = snapshot["recent_high"]
+            if row.get("recent_low"):
+                pos["recent_low"] = row["recent_low"]
+            row_tenant = str(row.get("tenant_id") or "").strip() or None
+            try:
+                with self._eval_lock:
+                    with self._row_tenant_context(row_tenant):
+                        self._eval_row_in_context(
+                            sym,
+                            price,
+                            snapshot,
+                            row_tenant=row_tenant,
+                            highest_bid=bids.get(sym, price),
+                            time_ms=None,
+                            stale_already_checked=True,
+                        )
+            except Exception as exc:
+                log(
+                    f"exit_realtime refresh backstop {sym} tenant={row_tenant or ''}: {exc}",
+                    "WARNING",
+                )
 
     def _eval_row_in_context(
         self,
@@ -2361,6 +2407,10 @@ def _refresh_loop(raw_getter: Callable[[], dict | None]) -> None:
             if is_exit_radar_sidecar_process():
                 _sync_positions_from_ledger()
             publish_open_book(hub, raw)
+            try:
+                hub.run_refresh_backstop()
+            except Exception as exc:
+                log(f"exit_realtime refresh backstop: {exc}", "WARNING")
             try:
                 hub.sync_correlated_tier_watch(raw)
             except Exception:

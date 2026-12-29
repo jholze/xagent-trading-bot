@@ -27,6 +27,10 @@ from data_manager import (
 
 # Basic lock to reduce risk of concurrent modifications (price loop + Flask).
 _positions_lock = threading.RLock()
+# Serializes ledger reloads without holding ``_positions_lock`` across Mongo.
+# The WS exit reader copies RAM under ``_positions_lock`` and must not wait
+# for a refresh replay.
+_positions_load_lock = threading.Lock()
 
 _FLUSH_DEBOUNCE_SEC = 5.0
 # One debounce per (tenant, scope). A single process-wide timer cancelled
@@ -1004,24 +1008,39 @@ def load_positions(scope: str = None, tenant_id: str | None = None):
     target = key[1]
     _activate(key)
     store = _active_store()
-    with _positions_lock:
+    # Mongo and order replay stay outside ``_positions_lock``. The exit WS
+    # thread copies lots under that lock; holding it across the reload made
+    # fresh Gate frames wait until the refresh finished, then fail the
+    # stale-tick guard on a timestamp that was current when the frame arrived.
+    with _positions_load_lock:
+        loaded: dict | None = None
+        load_error: Exception | None = None
+        unavailable: LedgerUnavailable | None = None
         try:
             order_snap = _build_positions_snapshot_from_orders(target, tenant_id=key[0])
             cache_doc = load_positions_document(target, tenant_id=key[0])
             merged = derive_positions_from_orders_and_cache(
                 order_snap, cache_doc, tenant_id=key[0]
             )
-            store.clear()
-            for pos_key, raw in merged.items():
-                store[pos_key] = _deserialize_position(raw)
-            _recompute_open_count()
-            _mark_positions_known(key)
+            loaded = {
+                pos_key: _deserialize_position(raw) for pos_key, raw in merged.items()
+            }
         except LedgerUnavailable as e:
-            _mark_positions_unknown(key, e)
+            unavailable = e
         except Exception as e:
+            load_error = e
             log(f"Failed to load positions ({target}): {e}", "ERROR")
-            _mark_positions_unknown(key, e)
-        snapshot = {k: dict(v) for k, v in store.items()}
+        with _positions_lock:
+            if unavailable is not None:
+                _mark_positions_unknown(key, unavailable)
+            elif load_error is not None:
+                _mark_positions_unknown(key, load_error)
+            elif loaded is not None:
+                store.clear()
+                store.update(loaded)
+                _recompute_open_count()
+                _mark_positions_known(key)
+            snapshot = {k: dict(v) for k, v in store.items()}
     return snapshot
 
 
