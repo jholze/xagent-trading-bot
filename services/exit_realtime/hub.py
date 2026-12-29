@@ -8,6 +8,7 @@ import ssl
 import threading
 import time
 from collections import deque
+from contextlib import nullcontext
 from typing import Any, Callable
 
 from logger import log
@@ -133,6 +134,12 @@ class ExitRealtimeHub:
         self._app: Any = None
         self._pos_lock = threading.Lock()
         self._book: dict[str, dict[str, Any]] = {}
+        # WS trailing extremes survive update_book. Keyed like the book.
+        self._trail_extremes: dict[tuple[str, str], dict[str, float]] = {}
+        # Ledger scope last resolved by book refresh / tenant context.
+        self._tenant_scopes: dict[str, str] = {}
+        self._demo_mode_at_refresh: bool | None = None
+        self._auth_eval_at: dict[tuple[str, str], float] = {}
         self._gate_to_symbol: dict[str, str] = {}
         # Identify watch (non-position); unioned into subscribe set
         self._watch_symbols: set[str] = set()
@@ -289,8 +296,14 @@ class ExitRealtimeHub:
             book[key] = row
             gmap[to_gate_pair(sym)] = sym
         with self._pos_lock:
+            for key, row in book.items():
+                self._merge_trail_extremes(key, row)
             self._book = book
             self._gate_to_symbol = gmap
+            live_keys = set(book)
+            for stale_key in list(self._trail_extremes):
+                if stale_key not in live_keys:
+                    self._trail_extremes.pop(stale_key, None)
             self._stats["symbols"] = len(book)
             if collisions:
                 self._stats["book_tenant_collisions"] = int(
@@ -653,6 +666,17 @@ class ExitRealtimeHub:
                     pos0 = row.get("position")
                     if isinstance(pos0, dict):
                         pos0["recent_high"] = price
+                    self._note_trail_extreme(key, recent_high=price)
+                pos_low = row.get("position") if isinstance(row.get("position"), dict) else {}
+                try:
+                    rl = float((pos_low or {}).get("recent_low") or row.get("recent_low") or 0)
+                except (TypeError, ValueError):
+                    rl = 0.0
+                if price > 0 and (rl <= 0 or price < rl):
+                    row["recent_low"] = price
+                    if isinstance(pos_low, dict):
+                        pos_low["recent_low"] = price
+                    self._note_trail_extreme(key, recent_low=price)
                 snap = {
                     "symbol": row.get("symbol") or sym,
                     "timeframe": row.get("timeframe"),
@@ -665,6 +689,8 @@ class ExitRealtimeHub:
                 pos = snap["position"]
                 if snap.get("recent_high"):
                     pos["recent_high"] = snap["recent_high"]
+                if row.get("recent_low"):
+                    pos["recent_low"] = row["recent_low"]
                 if not pos.get("average_entry") and row.get("average_entry"):
                     pos["average_entry"] = row["average_entry"]
                 snapshots.append(snap)
@@ -735,6 +761,460 @@ class ExitRealtimeHub:
             if not still:
                 self._gate_to_symbol.pop(to_gate_pair(symbol), None)
             self._stats["symbols"] = len(self._book)
+            if key not in self._book:
+                self._trail_extremes.pop(key, None)
+
+    def _note_trail_extreme(
+        self,
+        key: tuple[str, str],
+        *,
+        recent_high: float | None = None,
+        recent_low: float | None = None,
+    ) -> None:
+        slot = self._trail_extremes.setdefault(key, {})
+        if recent_high is not None and recent_high > 0:
+            prev = float(slot.get("recent_high") or 0)
+            slot["recent_high"] = max(prev, float(recent_high))
+        if recent_low is not None and recent_low > 0:
+            prev = float(slot.get("recent_low") or 0)
+            slot["recent_low"] = float(recent_low) if prev <= 0 else min(prev, float(recent_low))
+
+    def _merge_trail_extremes(self, key: tuple[str, str], row: dict[str, Any]) -> None:
+        """Keep the WS high/low when a book refresh reloads an older ledger lot."""
+        held = self._trail_extremes.get(key) or {}
+        pos = row.get("position") if isinstance(row.get("position"), dict) else None
+        try:
+            row_high = float(row.get("recent_high") or (pos or {}).get("recent_high") or 0)
+        except (TypeError, ValueError):
+            row_high = 0.0
+        try:
+            row_low = float(row.get("recent_low") or (pos or {}).get("recent_low") or 0)
+        except (TypeError, ValueError):
+            row_low = 0.0
+        high = max(row_high, float(held.get("recent_high") or 0))
+        lows = [v for v in (row_low, float(held.get("recent_low") or 0)) if v > 0]
+        low = min(lows) if lows else 0.0
+        if high > 0:
+            row["recent_high"] = high
+            if isinstance(pos, dict):
+                pos["recent_high"] = high
+            self._note_trail_extreme(key, recent_high=high)
+        if low > 0:
+            row["recent_low"] = low
+            if isinstance(pos, dict):
+                pos["recent_low"] = low
+            self._note_trail_extreme(key, recent_low=low)
+
+    def remember_tenant_scope(self, tenant_id: str, scope: str) -> None:
+        tid = str(tenant_id or "").strip()
+        sc = str(scope or "").strip()
+        if tid and sc:
+            self._tenant_scopes[tid] = sc
+        try:
+            from data_manager import is_demo_mode
+
+            self._demo_mode_at_refresh = bool(is_demo_mode())
+        except Exception as exc:
+            log(f"exit_realtime demo flag cache: {exc}", "WARNING")
+
+    def _active_ledger_scope(self, tenant_id: str) -> str | None:
+        """Active ledger scope for RAM reads. None means unknown: do not guess.
+
+        Same resolution as staging tenant_cycle_context: demo mode uses the
+        runtime scope; otherwise a satellite uses the scope recorded when the
+        book was refreshed. A missing satellite scope is unknown.
+        """
+        from core.tenant_context import DEFAULT_TENANT
+        from core.tenant_routing import _effective_ledger_scope
+        from data_manager import is_demo_mode
+
+        tid = str(tenant_id or "").strip() or DEFAULT_TENANT
+        # Demo mode and the default tenant resolve in memory. A remembered
+        # satellite scope is used only when the current scope needs Mongo.
+        if tid == DEFAULT_TENANT or is_demo_mode():
+            scope = str(_effective_ledger_scope(None) or "").strip()
+            return scope or None
+        cached = str(self._tenant_scopes.get(tid) or "").strip()
+        if cached:
+            return cached
+        return None
+
+    def _ram_lot(
+        self,
+        tenant_id: str | None,
+        symbol: str,
+        timeframe: str,
+    ) -> dict[str, Any] | None:
+        """Copy the RAM lot for this tenant's active ledger scope only.
+
+        Never returns a leftover store from another scope. No Mongo and no
+        store activate. None means the active-scope key is absent.
+        """
+        try:
+            from core.tenant_context import DEFAULT_TENANT
+            from strategies import positions as pm
+            from strategies.positions import get_key
+
+            tid = str(tenant_id or "").strip() or DEFAULT_TENANT
+            pos_key = get_key(symbol, timeframe)
+            scope = self._active_ledger_scope(tid)
+            if not scope:
+                return None
+            with pm._positions_lock:
+                if tid == DEFAULT_TENANT:
+                    lot = pm.positions.get(pos_key)
+                    return dict(lot) if isinstance(lot, dict) else None
+                store = pm._position_stores.get((tid, scope))
+                if not isinstance(store, dict):
+                    return None
+                lot = store.get(pos_key)
+                return dict(lot) if isinstance(lot, dict) else None
+        except Exception as exc:
+            log(f"exit_realtime RAM lot read {symbol}: {exc}", "WARNING")
+            return None
+
+    def _ram_lot_via_tenant_context(
+        self,
+        tenant_id: str,
+        symbol: str,
+        timeframe: str,
+    ) -> dict[str, Any] | None:
+        """Authoritative RAM read when the active scope is unknown."""
+        try:
+            from core.tenant_context import resolve_tenant_scope
+            from strategies.positions import get_position, has_position_amount
+
+            with self._row_tenant_context(tenant_id):
+                self.remember_tenant_scope(tenant_id, resolve_tenant_scope())
+                lot = get_position(symbol, timeframe)
+                if isinstance(lot, dict) and (
+                    has_position_amount(lot) or float(lot.get("average_entry") or 0) > 0
+                ):
+                    return dict(lot)
+                return None
+        except Exception as exc:
+            log(
+                f"exit_realtime tenant-context RAM read {symbol} tenant={tenant_id}: {exc}",
+                "WARNING",
+            )
+            return None
+
+    def _overlay_ram_lot(
+        self,
+        snapshot_pos: dict[str, Any],
+        ram: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Prefer live RAM exit fields; keep the more extreme WS trail prices."""
+        if not isinstance(ram, dict):
+            return dict(snapshot_pos)
+        out = dict(ram)
+        try:
+            snap_high = float(snapshot_pos.get("recent_high") or 0)
+        except (TypeError, ValueError):
+            snap_high = 0.0
+        try:
+            ram_high = float(out.get("recent_high") or 0)
+        except (TypeError, ValueError):
+            ram_high = 0.0
+        high = max(snap_high, ram_high)
+        if high > 0:
+            out["recent_high"] = high
+        lows = []
+        for raw in (snapshot_pos.get("recent_low"), out.get("recent_low")):
+            try:
+                val = float(raw or 0)
+            except (TypeError, ValueError):
+                val = 0.0
+            if val > 0:
+                lows.append(val)
+        if lows:
+            out["recent_low"] = min(lows)
+        return out
+
+    def _row_tenant_context(self, row_tenant: str | None):
+        """Tenant cycle context only when a row names a tenant."""
+        if row_tenant:
+            return restoring_tenant_cycle_context(row_tenant)
+        return nullcontext()
+
+    def _skip_stale_tick(
+        self,
+        sym: str,
+        price: float,
+        snapshot: dict[str, Any],
+        *,
+        row_tenant: str | None,
+        time_ms: Any = None,
+    ) -> bool:
+        """#710 stale-price guard. True when this tick must not be evaluated.
+
+        Runs without tenant context and without Mongo: the check uses the
+        hub clock and the cached snapshot only.
+        """
+        cfg = exit_realtime_config(self._raw)
+        cooldown = float(
+            cfg.get("live_cooldown_sec")
+            or cfg.get("shadow_cooldown_sec")
+            or 15
+            or 15
+        )
+        # Never decide an exit on a tick older than max_tick_age_sec
+        # (backlog after a reconnect, a stuck stream). A tick without a
+        # usable time stays allowed: the cycle path is the backstop.
+        max_age = _cfg_float(cfg, "max_tick_age_sec", DEFAULT_MAX_TICK_AGE_SEC)
+        age = self.stale_tick_age(time_ms)
+        if not (max_age > 0 and age is not None and age > max_age):
+            return False
+        # #826: no fill at a stale tick price for any lot, sandbox-tagged
+        # shorts included. Their unpriced cover is left to the cycle
+        # backstop (last-good quote capped by stale_price_max_age_sec).
+        if self._stale_tick_reaches_tagged_short(sym, snapshot):
+            self._stats["stale_tagged_short_deferred"] = (
+                int(self._stats.get("stale_tagged_short_deferred") or 0) + 1
+            )
+        self._stats["ws_stale_tick_skip"] = int(self._stats.get("ws_stale_tick_skip") or 0) + 1
+        if self._debounce_ok(sym, "ws_stale_tick_skip", cooldown, tenant_id=row_tenant):
+            log(
+                f"ws_stale_tick_skip symbol={sym} tenant={row_tenant or ''} "
+                f"last={price} tick_age={age:.1f}s max={max_age:g}s",
+                "WARNING",
+            )
+        return True
+
+    def _cached_lot_blocks_auto_sell(self, pos: dict[str, Any]) -> bool:
+        """Lock check on the cached book row. Fail-closed on errors."""
+        try:
+            from strategies.position_lock import auto_sell_blocked
+
+            locked, _ = auto_sell_blocked(pos, "exit_ws")
+            return bool(locked)
+        except Exception as exc:
+            log(f"exit_realtime cached lock check fail-closed: {exc}", "WARNING")
+            return True
+
+    def _fresh_lot_for_exit(
+        self,
+        sym: str,
+        tf: str,
+        snapshot: dict[str, Any],
+        *,
+        action: str = "",
+        exit_source: str = "",
+        price: float = 0.0,
+        strategy_params: dict | None = None,
+    ) -> dict[str, Any] | None:
+        """Re-read lock and position in tenant context right before a fire.
+
+        Returns the live lot when the exit may proceed. None means skip:
+        locked, closed, or the re-check itself failed (fail-closed).
+        """
+        try:
+            from strategies.position_lock import attach_lock_from_ledger, auto_sell_blocked
+            from strategies.positions import (
+                get_position,
+                has_position_amount,
+                is_below_venue_minimum,
+                is_open_position,
+            )
+
+            live = get_position(sym, tf) or {}
+            snap = dict(snapshot.get("position") or {})
+            # RAM can be empty in tests that only seed the hub book. A closed
+            # lot is amount 0 in RAM after the ledger sync; try_execute still
+            # refuses that fill. Prefer the live lot when it has size.
+            candidate = dict(live) if has_position_amount(live) else snap
+            candidate = attach_lock_from_ledger(candidate, sym, tf) or candidate
+            locked, _ = auto_sell_blocked(candidate, "exit_ws")
+            if locked:
+                return None
+            if has_position_amount(live) and not is_open_position(live):
+                if (
+                    isinstance(live, dict)
+                    and is_below_venue_minimum(live)
+                    and str(action or "") == "SELL_STOP_FULL"
+                    and str(exit_source or "") == "stop_loss"
+                ):
+                    from strategies.dca import confirmed_full_long_hard_stop
+
+                    if confirmed_full_long_hard_stop(
+                        action=str(action or ""),
+                        exit_source=str(exit_source or ""),
+                        source="exit_ws",
+                        price=float(price or 0),
+                        position=live,
+                        strategy_params=strategy_params,
+                    ):
+                        return candidate
+                return None
+            if not has_position_amount(candidate):
+                return None
+            return candidate
+        except Exception as exc:
+            log(f"exit_realtime fire-time lot re-check fail-closed: {exc}", "WARNING")
+            return None
+
+    def _remember_book_recent_low(
+        self,
+        sym: str,
+        tenant_id: str | None,
+        timeframe: str,
+        price: float,
+    ) -> None:
+        """Keep a short lot's recent_low on the cached book between refreshes."""
+        key = book_key(tenant_id, sym)
+        with self._pos_lock:
+            row = self._book.get(key)
+            if not isinstance(row, dict):
+                return
+            pos = row.get("position")
+            if isinstance(pos, dict):
+                pos["recent_low"] = price
+            row["recent_low"] = price
+
+    def _auth_key(self, tenant_id: str | None, symbol: str) -> tuple[str, str]:
+        return (str(tenant_id or "").strip(), str(symbol or ""))
+
+    def _stamp_authoritative_eval(self, tenant_id: str | None, symbol: str) -> None:
+        self._auth_eval_at[self._auth_key(tenant_id, symbol)] = time.monotonic()
+
+    def _backstop_due(self, tenant_id: str | None, symbol: str) -> bool:
+        cfg = exit_realtime_config(self._raw)
+        try:
+            interval = float(cfg.get("book_refresh_sec", 30) or 30)
+        except (TypeError, ValueError):
+            interval = 30.0
+        if interval <= 0:
+            return True
+        last = self._auth_eval_at.get(self._auth_key(tenant_id, symbol))
+        if last is None:
+            # First sight starts the interval. The refresh backstop runs after
+            # book_refresh_sec, so a non-firing tick in between stays off Mongo.
+            self._stamp_authoritative_eval(tenant_id, symbol)
+            return False
+        return (time.monotonic() - last) >= interval
+
+    def _scope_needs_authoritative(self, tenant_id: str | None) -> bool:
+        try:
+            from data_manager import is_demo_mode
+
+            demo_now = bool(is_demo_mode())
+        except Exception as exc:
+            log(f"exit_realtime demo flag read: {exc}", "WARNING")
+            return True
+        if self._demo_mode_at_refresh is not None and demo_now != self._demo_mode_at_refresh:
+            return True
+        tid = str(tenant_id or "").strip()
+        if not tid:
+            return False
+        current = self._active_ledger_scope(tid)
+        if current is None:
+            return True
+        cached = str(self._tenant_scopes.get(tid) or "").strip()
+        if cached and cached != current:
+            return True
+        return False
+
+    def _ram_prefilter_non_firing(
+        self,
+        sym: str,
+        price: float,
+        snapshot: dict[str, Any],
+        *,
+        row_tenant: str | None,
+        highest_bid: Any = None,
+    ) -> bool:
+        """True only when RAM says this fresh tick cannot exit.
+
+        A would-fire, unknown scope, demo/scope mismatch, or refresh backstop
+        returns False so the caller runs the staging decision.
+        """
+        if self._scope_needs_authoritative(row_tenant):
+            return False
+        if self._backstop_due(row_tenant, sym):
+            return False
+        tf = str(snapshot.get("timeframe") or "1h")
+        ram = self._ram_lot(row_tenant, sym, tf)
+        snap = dict(snapshot.get("position") or {})
+        try:
+            from strategies.positions import has_position_amount
+
+            if isinstance(ram, dict) and not has_position_amount(ram):
+                if float(ram.get("average_entry") or 0) > 0:
+                    return True
+                ram = None
+        except Exception as exc:
+            log(f"exit_realtime RAM prefilter {sym}: {exc}", "WARNING")
+            return False
+        lot = self._overlay_ram_lot(snap, ram if isinstance(ram, dict) else None)
+        if ram is None and not snap:
+            return False
+        if self._cached_lot_blocks_auto_sell(lot):
+            return True
+        try:
+            from strategies.short_math import is_short as _lot_is_short
+
+            short_lot = bool(_lot_is_short(lot))
+        except Exception as exc:
+            log(f"exit_realtime RAM prefilter side {sym}: {exc}", "WARNING")
+            return False
+        if short_lot:
+            return not self._ram_short_would_cover(sym, price, lot)
+        cfg = exit_realtime_config(self._raw)
+        sources = exit_realtime_sources(self._raw)
+        atr = float(snapshot.get("atr_pct") or cfg.get("default_atr_pct", 3.0) or 3.0)
+        params = dict(snapshot.get("strategy_params") or {})
+        events = evaluate_would_sells(
+            symbol=sym,
+            timeframe=tf,
+            price=price,
+            position=lot,
+            strategy_params=params,
+            sources=sources,
+            atr_pct=atr,
+            bid=highest_bid,
+            stop_position=lot,
+        )
+        for ev in events:
+            if ev.get("skip") or ev.get("error") or ev.get("action"):
+                return False
+        return True
+
+    def _ram_short_would_cover(self, sym: str, price: float, lot: dict[str, Any]) -> bool:
+        try:
+            from datetime import datetime, timezone
+
+            from strategies.climax_fade import (
+                climax_cover_decision,
+                climax_fade_config,
+                is_climax_lot,
+            )
+
+            if is_climax_lot(lot):
+                cfg = climax_fade_config(self._raw if isinstance(self._raw, dict) else None)
+                hit = climax_cover_decision(
+                    lot,
+                    closed_4h_close=None,
+                    mark=price,
+                    now=datetime.now(timezone.utc),
+                    cfg=cfg,
+                    ws_tick=True,
+                )
+                return bool(hit)
+            from strategies.short_cover import evaluate_short_cover
+            from strategies.short_cover_wiring import sandbox_cover_inputs
+
+            cover_raw = self._raw if isinstance(self._raw, dict) else None
+            hit = evaluate_short_cover(
+                lot,
+                price,
+                symbol=sym,
+                config_raw=cover_raw,
+                **sandbox_cover_inputs(lot, cover_raw),
+            )
+            return bool(hit)
+        except Exception as exc:
+            log(f"exit_realtime RAM short prefilter {sym}: {exc}", "WARNING")
+            return True
 
     def _eval_row(
         self,
@@ -746,25 +1226,29 @@ class ExitRealtimeHub:
         time_ms: Any = None,
     ) -> None:
         row_tenant = str(snapshot.get("tenant_id") or "").strip() or None
-        if row_tenant:
-            with restoring_tenant_cycle_context(row_tenant):
-                self._eval_row_in_context(
-                    sym,
-                    price,
-                    snapshot,
-                    row_tenant=row_tenant,
-                    highest_bid=highest_bid,
-                    time_ms=time_ms,
-                )
+        # Stale ticks never enter tenant context or Mongo. RAM may only
+        # decide that a fresh tick is clearly non-firing. Any would-fire,
+        # scope mismatch, or refresh backstop uses the staging decision
+        # under tenant context.
+        if self._skip_stale_tick(
+            sym, price, snapshot, row_tenant=row_tenant, time_ms=time_ms
+        ):
             return
-        self._eval_row_in_context(
-            sym,
-            price,
-            snapshot,
-            row_tenant=None,
-            highest_bid=highest_bid,
-            time_ms=time_ms,
-        )
+        if self._ram_prefilter_non_firing(
+            sym, price, snapshot, row_tenant=row_tenant, highest_bid=highest_bid
+        ):
+            return
+        with self._row_tenant_context(row_tenant):
+            self._eval_row_in_context(
+                sym,
+                price,
+                snapshot,
+                row_tenant=row_tenant,
+                highest_bid=highest_bid,
+                time_ms=time_ms,
+                stale_already_checked=True,
+            )
+        self._stamp_authoritative_eval(row_tenant, sym)
 
     def _eval_row_in_context(
         self,
@@ -775,6 +1259,7 @@ class ExitRealtimeHub:
         row_tenant: str | None,
         highest_bid: Any = None,
         time_ms: Any = None,
+        stale_already_checked: bool = False,
     ) -> None:
         cfg = exit_realtime_config(self._raw)
         mode = exit_realtime_mode(self._raw)
@@ -785,26 +1270,9 @@ class ExitRealtimeHub:
             or 15
             or 15
         )
-        # #710 stale-price guard: never decide an exit on a tick older than
-        # max_tick_age_sec (backlog after a reconnect, a stuck stream). A tick
-        # without a usable time stays allowed: the cycle path is the backstop.
-        max_age = _cfg_float(cfg, "max_tick_age_sec", DEFAULT_MAX_TICK_AGE_SEC)
-        age = self.stale_tick_age(time_ms)
-        if max_age > 0 and age is not None and age > max_age:
-            # #826: no fill at a stale tick price for any lot, sandbox-tagged
-            # shorts included. Their unpriced cover is left to the cycle
-            # backstop (last-good quote capped by stale_price_max_age_sec).
-            if self._stale_tick_reaches_tagged_short(sym, snapshot):
-                self._stats["stale_tagged_short_deferred"] = (
-                    int(self._stats.get("stale_tagged_short_deferred") or 0) + 1
-                )
-            self._stats["ws_stale_tick_skip"] = int(self._stats.get("ws_stale_tick_skip") or 0) + 1
-            if self._debounce_ok(sym, "ws_stale_tick_skip", cooldown, tenant_id=row_tenant):
-                log(
-                    f"ws_stale_tick_skip symbol={sym} tenant={row_tenant or ''} "
-                    f"last={price} tick_age={age:.1f}s max={max_age:g}s",
-                    "WARNING",
-                )
+        if not stale_already_checked and self._skip_stale_tick(
+            sym, price, snapshot, row_tenant=row_tenant, time_ms=time_ms
+        ):
             return
         atr = float(snapshot.get("atr_pct") or cfg.get("default_atr_pct", 3.0) or 3.0)
         params = dict(snapshot.get("strategy_params") or {})
@@ -812,7 +1280,9 @@ class ExitRealtimeHub:
         pos = dict(snapshot.get("position") or {})
         row_tenant = str(snapshot.get("tenant_id") or "").strip() or None
 
-        # Position lock: skip trail eval noise for locked lots (execute/risk still hard-block)
+        # Authoritative staging decision: live lot + ledger lock, inside
+        # the tenant context opened by _eval_row. Direct test callers that
+        # skip _eval_row still get this path.
         try:
             from strategies.position_lock import attach_lock_from_ledger, auto_sell_blocked
             from strategies.positions import get_position
@@ -822,17 +1292,30 @@ class ExitRealtimeHub:
             locked, _ = auto_sell_blocked(live_pos, "exit_ws")
             if locked:
                 return
-        except Exception:
-            # Fail-closed on lock-check errors: do not evaluate trail sells
+        except Exception as exc:
+            log(f"exit_realtime authoritative lock check fail-closed {sym}: {exc}", "WARNING")
             return
+        live_for_side = dict(live_pos)
+        # Trail eval stays on the book snapshot, as staging did. Hard-stop
+        # and short cover read the live lot.
+        if pos.get("recent_high") and not live_for_side.get("recent_high"):
+            live_for_side["recent_high"] = pos["recent_high"]
+        if pos.get("recent_low"):
+            try:
+                live_low = float(live_for_side.get("recent_low") or 0)
+            except (TypeError, ValueError):
+                live_low = 0.0
+            try:
+                snap_low = float(pos.get("recent_low") or 0)
+            except (TypeError, ValueError):
+                snap_low = 0.0
+            if snap_low > 0 and (live_low <= 0 or snap_low < live_low):
+                live_for_side["recent_low"] = snap_low
 
         short_lot = False
-        live_for_side = pos
         try:
-            from strategies.positions import get_position as _get_pos_side
             from strategies.short_math import is_short as _lot_is_short
 
-            live_for_side = _get_pos_side(sym, tf) or pos
             short_lot = bool(_lot_is_short(live_for_side))
         except Exception as exc:
             log(f"exit_realtime short side check fail {sym}: {exc}", "ERROR")
@@ -863,17 +1346,23 @@ class ExitRealtimeHub:
                     if not hit:
                         return
                     src = str(hit.get("source") or "climax_stop")
-                    if not self._debounce_ok(sym, src, cooldown, tenant_id=row_tenant):
-                        return
-                    result = try_execute_trail_exit(
-                        symbol=sym,
-                        timeframe=tf,
-                        price=price,
-                        action="COVER",
-                        exit_source=src,
-                        rationale=str(hit.get("rationale") or ""),
-                        tenant_id=row_tenant,
-                    )
+                    with self._row_tenant_context(row_tenant):
+                        live = self._fresh_lot_for_exit(
+                            sym, tf, snapshot, action="COVER", exit_source=src, price=price
+                        )
+                        if live is None:
+                            return
+                        if not self._debounce_ok(sym, src, cooldown, tenant_id=row_tenant):
+                            return
+                        result = try_execute_trail_exit(
+                            symbol=sym,
+                            timeframe=tf,
+                            price=price,
+                            action="COVER",
+                            exit_source=src,
+                            rationale=str(hit.get("rationale") or ""),
+                            tenant_id=row_tenant,
+                        )
                     if result.get("executed"):
                         self._stats["executed"] += 1
                         self._drop_book_row(sym, row_tenant)
@@ -899,10 +1388,7 @@ class ExitRealtimeHub:
                     if price < rl:
                         live_for_side["recent_low"] = price
                         pos["recent_low"] = price
-                        from strategies.positions import flush_positions, set_position_field
-
-                        set_position_field(sym, tf, "recent_low", price)
-                        flush_positions(force=True)
+                        self._remember_book_recent_low(sym, row_tenant, tf, price)
                 except Exception:
                     pass
                 cover_raw = self._raw if isinstance(self._raw, dict) else None
@@ -920,17 +1406,32 @@ class ExitRealtimeHub:
                 if not hit:
                     return
                 src = str(hit.get("source") or "short_cover")
-                if not self._debounce_ok(sym, src, cooldown, tenant_id=row_tenant):
-                    return
-                result = try_execute_trail_exit(
-                    symbol=sym,
-                    timeframe=tf,
-                    price=price,
-                    action="COVER",
-                    exit_source=src,
-                    rationale=str(hit.get("rationale") or ""),
-                    tenant_id=row_tenant,
-                )
+                with self._row_tenant_context(row_tenant):
+                    live = self._fresh_lot_for_exit(
+                        sym, tf, snapshot, action="COVER", exit_source=src, price=price
+                    )
+                    if live is None:
+                        return
+                    if not self._debounce_ok(sym, src, cooldown, tenant_id=row_tenant):
+                        return
+                    try:
+                        from strategies.positions import flush_positions, set_position_field
+
+                        set_position_field(
+                            sym, tf, "recent_low", float(live_for_side.get("recent_low") or price)
+                        )
+                        flush_positions(force=True)
+                    except Exception:
+                        pass
+                    result = try_execute_trail_exit(
+                        symbol=sym,
+                        timeframe=tf,
+                        price=price,
+                        action="COVER",
+                        exit_source=src,
+                        rationale=str(hit.get("rationale") or ""),
+                        tenant_id=row_tenant,
+                    )
                 try:
                     line = wiring_log_line(
                         sym, cover_inputs, hit, executed=bool(result.get("executed"))
@@ -1026,91 +1527,108 @@ class ExitRealtimeHub:
             )
             if venue_min_pause and not full_stop_outranks_pause:
                 continue
-            if full_stop_outranks_pause:
-                # The rejected partial already stamped stop_loss. One full-stop
-                # attempt still leaves during this window.
-                if not self._debounce_ok(
-                    sym,
-                    "ws_full_stop_during_below_min",
-                    cooldown,
-                    tenant_id=row_tenant,
+
+            fire_ctx = (
+                self._row_tenant_context(row_tenant) if mode == "live" else nullcontext()
+            )
+            with fire_ctx:
+                if mode == "live":
+                    live_for_side = self._fresh_lot_for_exit(
+                        sym,
+                        tf,
+                        snapshot,
+                        action=action,
+                        exit_source=src,
+                        price=price,
+                        strategy_params=params if src == "stop_loss" else None,
+                    )
+                    if live_for_side is None:
+                        continue
+                if full_stop_outranks_pause:
+                    # The rejected partial already stamped stop_loss. One full-stop
+                    # attempt still leaves during this window.
+                    if not self._debounce_ok(
+                        sym,
+                        "ws_full_stop_during_below_min",
+                        cooldown,
+                        tenant_id=row_tenant,
+                    ):
+                        continue
+                elif not self._debounce_ok(
+                    sym, debounce_src, cooldown, tenant_id=row_tenant
                 ):
                     continue
-            elif not self._debounce_ok(
-                sym, debounce_src, cooldown, tenant_id=row_tenant
-            ):
-                continue
 
-            ev["mode"] = mode
-            ev["ts"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            self._stats["fires"] += 1
+                ev["mode"] = mode
+                ev["ts"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                self._stats["fires"] += 1
 
-            if mode != "live":
-                # log-only path (if someone leaves mode=shadow)
-                _log_event(ev, live=False)
-                continue
+                if mode != "live":
+                    # log-only path (if someone leaves mode=shadow)
+                    _log_event(ev, live=False)
+                    continue
 
-            sell_amount = None
-            if src == "stop_loss":
-                from strategies.positions import sell_fraction_for_signal
+                sell_amount = None
+                if src == "stop_loss":
+                    from strategies.positions import sell_fraction_for_signal
 
-                held = float((live_for_side or {}).get("amount") or 0)
-                fraction = sell_fraction_for_signal(
-                    action, sym, tf, float(price), params
-                )
-                sell_amount = held * float(fraction or 0)
-                log(
-                    f"exit_ws stop fire symbol={sym} tenant={row_tenant or ''} "
-                    f"signal={action} source=exit_ws exit_source=stop_loss "
-                    f"last={price} tick_age={age_label}",
-                    "INFO",
-                )
-
-            result = try_execute_trail_exit(
-                symbol=sym,
-                timeframe=tf,
-                price=price,
-                action=action,
-                exit_source=src,
-                rationale=str(ev.get("rationale") or ""),
-                tenant_id=row_tenant,
-                sell_amount=sell_amount,
-                strategy_params=params if src == "stop_loss" else None,
-            )
-            ev["executed"] = bool(result.get("executed"))
-            ev["message"] = result.get("message")
-            if result.get("executed"):
-                self._stats["executed"] += 1
-                if debounce_src != src:
-                    # H2-STAMP: an executed partial (or its escalated FULL) also closes the full-stop window
-                    self._debounce_ok(sym, src, 0.0, tenant_id=row_tenant)
-                # drop this tenant's row until the next book refresh
-                self._drop_book_row(sym, row_tenant)
-                self._broadcast_gui(
-                    {
-                        "type": "would_exit",
-                        "stage": "exit_eval",
-                        "symbol": sym,
-                        "msg": f"LIVE SELL {sym} {src} @ {price}",
-                        "executed": True,
-                    }
-                )
-            else:
-                self._stats["blocked"] += 1
-                msg = str(result.get("message") or "")
-                if "below Gate minimum" in msg and self._debounce_ok(
-                    sym, "ws_stop_below_min", cooldown, tenant_id=row_tenant
-                ):
-                    self._below_min_action[pause_key] = action
-                    self._stats["ws_stop_below_min"] = (
-                        int(self._stats.get("ws_stop_below_min") or 0) + 1
+                    held = float((live_for_side or {}).get("amount") or 0)
+                    fraction = sell_fraction_for_signal(
+                        action, sym, tf, float(price), params
                     )
+                    sell_amount = held * float(fraction or 0)
                     log(
-                        f"ws_stop_below_min symbol={sym} tenant={row_tenant or ''}",
+                        f"exit_ws stop fire symbol={sym} tenant={row_tenant or ''} "
+                        f"signal={action} source=exit_ws exit_source=stop_loss "
+                        f"last={price} tick_age={age_label}",
                         "INFO",
                     )
-            _log_event(ev, live=True)
-            self._broadcast_gui({**ev, "type": "hub", "msg": f"{src} executed={ev.get('executed')}"})
+
+                result = try_execute_trail_exit(
+                    symbol=sym,
+                    timeframe=tf,
+                    price=price,
+                    action=action,
+                    exit_source=src,
+                    rationale=str(ev.get("rationale") or ""),
+                    tenant_id=row_tenant,
+                    sell_amount=sell_amount,
+                    strategy_params=params if src == "stop_loss" else None,
+                )
+                ev["executed"] = bool(result.get("executed"))
+                ev["message"] = result.get("message")
+                if result.get("executed"):
+                    self._stats["executed"] += 1
+                    if debounce_src != src:
+                        # H2-STAMP: an executed partial (or its escalated FULL) also closes the full-stop window
+                        self._debounce_ok(sym, src, 0.0, tenant_id=row_tenant)
+                    # drop this tenant's row until the next book refresh
+                    self._drop_book_row(sym, row_tenant)
+                    self._broadcast_gui(
+                        {
+                            "type": "would_exit",
+                            "stage": "exit_eval",
+                            "symbol": sym,
+                            "msg": f"LIVE SELL {sym} {src} @ {price}",
+                            "executed": True,
+                        }
+                    )
+                else:
+                    self._stats["blocked"] += 1
+                    msg = str(result.get("message") or "")
+                    if "below Gate minimum" in msg and self._debounce_ok(
+                        sym, "ws_stop_below_min", cooldown, tenant_id=row_tenant
+                    ):
+                        self._below_min_action[pause_key] = action
+                        self._stats["ws_stop_below_min"] = (
+                            int(self._stats.get("ws_stop_below_min") or 0) + 1
+                        )
+                        log(
+                            f"ws_stop_below_min symbol={sym} tenant={row_tenant or ''}",
+                            "INFO",
+                        )
+                _log_event(ev, live=True)
+                self._broadcast_gui({**ev, "type": "hub", "msg": f"{src} executed={ev.get('executed')}"})
 
     def _on_correlated_tier_tick(self, symbol: str, price: float) -> None:
         now = time.time()
@@ -1348,15 +1866,13 @@ class ExitRealtimeHub:
         It does not change the #710 skip. Any error counts as False.
         """
         try:
-            from strategies.positions import get_position
             from strategies.short_cover_wiring import stale_defers_tagged_short
             from strategies.short_expiry import sandbox_expiry_enabled
 
             raw = self._raw if isinstance(self._raw, dict) else None
             if not sandbox_expiry_enabled(raw):
                 return False  # flag off: no ledger lookup on the stale path
-            tf = str(snapshot.get("timeframe") or "1h")
-            lot = get_position(sym, tf) or dict(snapshot.get("position") or {})
+            lot = dict(snapshot.get("position") or {})
             return stale_defers_tagged_short(lot, raw)
         except Exception:
             return False
@@ -1761,6 +2277,14 @@ def _load_open_book(raw: dict | None) -> list[dict[str, Any]]:
     for tid in iter_price_cycle_tenants():
         try:
             with restoring_tenant_cycle_context(tid):
+                try:
+                    from core.tenant_context import resolve_tenant_scope
+
+                    hub = get_hub()
+                    if hub is not None:
+                        hub.remember_tenant_scope(tid, resolve_tenant_scope())
+                except Exception as exc:
+                    log(f"exit_realtime scope cache tenant={tid}: {exc}", "WARNING")
                 cfg = get_bot_config()
                 if (not sidecar) and tid == DEFAULT_TENANT:
                     # Bot process: load_positions() store.clear()s the live
@@ -1807,6 +2331,14 @@ def _sync_positions_from_ledger() -> None:
                 try:
                     with tenant_cycle_context(tid):
                         load_positions(tenant_id=tid)
+                        try:
+                            from core.tenant_context import resolve_tenant_scope
+
+                            hub = get_hub()
+                            if hub is not None:
+                                hub.remember_tenant_scope(tid, resolve_tenant_scope())
+                        except Exception as exc:
+                            log(f"exit_realtime scope cache tenant={tid}: {exc}", "WARNING")
                 except Exception as exc:
                     log(f"exit_realtime ledger sync tenant={tid}: {exc}", "DEBUG")
     except Exception as exc:
