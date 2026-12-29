@@ -134,6 +134,8 @@ class ExitRealtimeHub:
         self._app: Any = None
         self._pos_lock = threading.Lock()
         self._book: dict[str, dict[str, Any]] = {}
+        # WS trailing extremes survive update_book. Keyed like the book.
+        self._trail_extremes: dict[tuple[str, str], dict[str, float]] = {}
         self._gate_to_symbol: dict[str, str] = {}
         # Identify watch (non-position); unioned into subscribe set
         self._watch_symbols: set[str] = set()
@@ -290,8 +292,14 @@ class ExitRealtimeHub:
             book[key] = row
             gmap[to_gate_pair(sym)] = sym
         with self._pos_lock:
+            for key, row in book.items():
+                self._merge_trail_extremes(key, row)
             self._book = book
             self._gate_to_symbol = gmap
+            live_keys = set(book)
+            for stale_key in list(self._trail_extremes):
+                if stale_key not in live_keys:
+                    self._trail_extremes.pop(stale_key, None)
             self._stats["symbols"] = len(book)
             if collisions:
                 self._stats["book_tenant_collisions"] = int(
@@ -654,6 +662,17 @@ class ExitRealtimeHub:
                     pos0 = row.get("position")
                     if isinstance(pos0, dict):
                         pos0["recent_high"] = price
+                    self._note_trail_extreme(key, recent_high=price)
+                pos_low = row.get("position") if isinstance(row.get("position"), dict) else {}
+                try:
+                    rl = float((pos_low or {}).get("recent_low") or row.get("recent_low") or 0)
+                except (TypeError, ValueError):
+                    rl = 0.0
+                if price > 0 and (rl <= 0 or price < rl):
+                    row["recent_low"] = price
+                    if isinstance(pos_low, dict):
+                        pos_low["recent_low"] = price
+                    self._note_trail_extreme(key, recent_low=price)
                 snap = {
                     "symbol": row.get("symbol") or sym,
                     "timeframe": row.get("timeframe"),
@@ -666,6 +685,8 @@ class ExitRealtimeHub:
                 pos = snap["position"]
                 if snap.get("recent_high"):
                     pos["recent_high"] = snap["recent_high"]
+                if row.get("recent_low"):
+                    pos["recent_low"] = row["recent_low"]
                 if not pos.get("average_entry") and row.get("average_entry"):
                     pos["average_entry"] = row["average_entry"]
                 snapshots.append(snap)
@@ -736,6 +757,116 @@ class ExitRealtimeHub:
             if not still:
                 self._gate_to_symbol.pop(to_gate_pair(symbol), None)
             self._stats["symbols"] = len(self._book)
+            if key not in self._book:
+                self._trail_extremes.pop(key, None)
+
+    def _note_trail_extreme(
+        self,
+        key: tuple[str, str],
+        *,
+        recent_high: float | None = None,
+        recent_low: float | None = None,
+    ) -> None:
+        slot = self._trail_extremes.setdefault(key, {})
+        if recent_high is not None and recent_high > 0:
+            prev = float(slot.get("recent_high") or 0)
+            slot["recent_high"] = max(prev, float(recent_high))
+        if recent_low is not None and recent_low > 0:
+            prev = float(slot.get("recent_low") or 0)
+            slot["recent_low"] = float(recent_low) if prev <= 0 else min(prev, float(recent_low))
+
+    def _merge_trail_extremes(self, key: tuple[str, str], row: dict[str, Any]) -> None:
+        """Keep the WS high/low when a book refresh reloads an older ledger lot."""
+        held = self._trail_extremes.get(key) or {}
+        pos = row.get("position") if isinstance(row.get("position"), dict) else None
+        try:
+            row_high = float(row.get("recent_high") or (pos or {}).get("recent_high") or 0)
+        except (TypeError, ValueError):
+            row_high = 0.0
+        try:
+            row_low = float(row.get("recent_low") or (pos or {}).get("recent_low") or 0)
+        except (TypeError, ValueError):
+            row_low = 0.0
+        high = max(row_high, float(held.get("recent_high") or 0))
+        lows = [v for v in (row_low, float(held.get("recent_low") or 0)) if v > 0]
+        low = min(lows) if lows else 0.0
+        if high > 0:
+            row["recent_high"] = high
+            if isinstance(pos, dict):
+                pos["recent_high"] = high
+            self._note_trail_extreme(key, recent_high=high)
+        if low > 0:
+            row["recent_low"] = low
+            if isinstance(pos, dict):
+                pos["recent_low"] = low
+            self._note_trail_extreme(key, recent_low=low)
+
+    def _ram_lot(
+        self,
+        tenant_id: str | None,
+        symbol: str,
+        timeframe: str,
+    ) -> dict[str, Any] | None:
+        """Copy the in-memory lot for this tenant. No Mongo and no store activate."""
+        try:
+            from core.tenant_context import DEFAULT_TENANT
+            from strategies import positions as pm
+            from strategies.positions import get_key
+
+            tid = str(tenant_id or "").strip() or DEFAULT_TENANT
+            pos_key = get_key(symbol, timeframe)
+            with pm._positions_lock:
+                if tid == DEFAULT_TENANT:
+                    lot = pm.positions.get(pos_key)
+                    return dict(lot) if isinstance(lot, dict) else None
+                found: dict[str, Any] | None = None
+                for (store_tid, _scope), store in list(pm._position_stores.items()):
+                    if store_tid != tid or not isinstance(store, dict):
+                        continue
+                    lot = store.get(pos_key)
+                    if isinstance(lot, dict):
+                        found = dict(lot)
+                        try:
+                            if float(lot.get("amount") or 0) > 0:
+                                return found
+                        except (TypeError, ValueError):
+                            return found
+                return found
+        except Exception as exc:
+            log(f"exit_realtime RAM lot read {symbol}: {exc}", "WARNING")
+            return None
+
+    def _overlay_ram_lot(
+        self,
+        snapshot_pos: dict[str, Any],
+        ram: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Prefer live RAM exit fields; keep the more extreme WS trail prices."""
+        if not isinstance(ram, dict):
+            return dict(snapshot_pos)
+        out = dict(ram)
+        try:
+            snap_high = float(snapshot_pos.get("recent_high") or 0)
+        except (TypeError, ValueError):
+            snap_high = 0.0
+        try:
+            ram_high = float(out.get("recent_high") or 0)
+        except (TypeError, ValueError):
+            ram_high = 0.0
+        high = max(snap_high, ram_high)
+        if high > 0:
+            out["recent_high"] = high
+        lows = []
+        for raw in (snapshot_pos.get("recent_low"), out.get("recent_low")):
+            try:
+                val = float(raw or 0)
+            except (TypeError, ValueError):
+                val = 0.0
+            if val > 0:
+                lows.append(val)
+        if lows:
+            out["recent_low"] = min(lows)
+        return out
 
     def _row_tenant_context(self, row_tenant: str | None):
         """Tenant cycle context only when a row names a tenant."""
@@ -934,30 +1065,31 @@ class ExitRealtimeHub:
         pos = dict(snapshot.get("position") or {})
         row_tenant = str(snapshot.get("tenant_id") or "").strip() or None
 
-        # Cached-book lock: skip trail eval for lots the last refresh marked
-        # locked. A lock written after that refresh is caught on the fire-time
-        # re-check below, before try_execute_trail_exit.
-        if self._cached_lot_blocks_auto_sell(pos):
+        # Live RAM is authoritative for exit markers and lock/unlock. The
+        # book snapshot can be up to book_refresh_sec old. RAM reads do not
+        # activate a tenant store and do not touch Mongo.
+        ram = self._ram_lot(row_tenant, sym, tf)
+        try:
+            from strategies.positions import has_position_amount
+
+            ram_closed = (
+                isinstance(ram, dict)
+                and not has_position_amount(ram)
+                and float(ram.get("average_entry") or 0) > 0
+            )
+            if ram_closed:
+                return
+            if isinstance(ram, dict) and not has_position_amount(ram):
+                ram = None
+        except Exception as exc:
+            log(f"exit_realtime RAM amount check {sym}: {exc}", "WARNING")
+            return
+        live_for_side = self._overlay_ram_lot(pos, ram)
+        pos = dict(live_for_side)
+        if self._cached_lot_blocks_auto_sell(live_for_side):
             return
 
         short_lot = False
-        live_for_side = pos
-        # Hard-stop markers (hard_partial_stop_done, sold_percent) live on the
-        # RAM lot. Rows without tenant_id are the in-process default book;
-        # reading that store is RAM-only. Tenant rows stay on the snapshot so
-        # the WS thread never activates a satellite store here.
-        if not row_tenant:
-            try:
-                from strategies.positions import get_position, has_position_amount
-
-                ram = get_position(sym, tf)
-                if has_position_amount(ram):
-                    live_for_side = dict(ram)
-                    if pos.get("recent_high"):
-                        live_for_side["recent_high"] = pos["recent_high"]
-            except Exception as exc:
-                log(f"exit_realtime RAM lot overlay {sym}: {exc}", "WARNING")
-                live_for_side = pos
         try:
             from strategies.short_math import is_short as _lot_is_short
 
@@ -1511,7 +1643,6 @@ class ExitRealtimeHub:
         It does not change the #710 skip. Any error counts as False.
         """
         try:
-            from strategies.positions import get_position
             from strategies.short_cover_wiring import stale_defers_tagged_short
             from strategies.short_expiry import sandbox_expiry_enabled
 
@@ -1519,9 +1650,6 @@ class ExitRealtimeHub:
             if not sandbox_expiry_enabled(raw):
                 return False  # flag off: no ledger lookup on the stale path
             lot = dict(snapshot.get("position") or {})
-            if not lot:
-                tf = str(snapshot.get("timeframe") or "1h")
-                lot = get_position(sym, tf) or {}
             return stale_defers_tagged_short(lot, raw)
         except Exception:
             return False
