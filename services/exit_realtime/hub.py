@@ -1130,8 +1130,15 @@ class ExitRealtimeHub:
         try:
             from strategies.positions import has_position_amount
 
-            if isinstance(ram, dict) and not has_position_amount(ram):
-                if float(ram.get("average_entry") or 0) > 0:
+            book_held = has_position_amount(snap) or float(snap.get("average_entry") or 0) > 0
+            ram_held = isinstance(ram, dict) and has_position_amount(ram)
+            # Book says held, RAM missing or empty: unknown, not flat. Evaluate
+            # the book snapshot. A non-firing snapshot stays off Mongo. A
+            # would-fire snapshot goes to the authoritative worker.
+            if book_held and not ram_held:
+                ram = None
+            elif isinstance(ram, dict) and not has_position_amount(ram):
+                if float(ram.get("average_entry") or 0) > 0 and not book_held:
                     return True
                 ram = None
         except Exception as exc:
@@ -1415,9 +1422,14 @@ class ExitRealtimeHub:
         # skip _eval_row still get this path.
         try:
             from strategies.position_lock import attach_lock_from_ledger, auto_sell_blocked
-            from strategies.positions import get_position
+            from strategies.positions import get_position, has_position_amount, load_positions
 
-            live_pos = get_position(sym, tf) or pos
+            live_pos = get_position(sym, tf)
+            book_held = has_position_amount(pos) or float(pos.get("average_entry") or 0) > 0
+            if book_held and (not isinstance(live_pos, dict) or not has_position_amount(live_pos)):
+                load_positions()
+                live_pos = get_position(sym, tf)
+            live_pos = live_pos or pos
             live_pos = attach_lock_from_ledger(live_pos, sym, tf) or live_pos
             locked, _ = auto_sell_blocked(live_pos, "exit_ws")
             if locked:

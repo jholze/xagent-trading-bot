@@ -168,8 +168,8 @@ def test_reload_does_not_restore_marker_written_during_reload():
     release.set()
     thread.join(3)
     lot = pm.positions[key]
-    assert float(lot["amount"]) == 50.0
-    assert lot["hard_partial_stop_done"] is True
+    assert float(lot.get("amount") or 0) == 50.0
+    assert lot.get("hard_partial_stop_done") is True
 
 
 def test_lock_write_during_reload_does_not_deadlock():
@@ -236,6 +236,91 @@ def test_lock_write_during_reload_does_not_deadlock():
     thread.join(2.0)
     assert finished, "lock write deadlocked behind the reload"
     assert err == []
+
+
+def test_get_position_during_reload_does_not_drop_held_lot_or_hard_stop():
+    """A read during reload must not discard the lot the reload is installing."""
+    from strategies import positions as pm
+
+    key = pm.get_key(SYM, "1h")
+    pm.positions.pop(key, None)
+    started = threading.Event()
+    release = threading.Event()
+    held = {
+        "amount": 100.0,
+        "average_entry": 1.0,
+        "recent_high": 1.0,
+        "side": "long",
+        "peak_amount": 100.0,
+        "sold_percent": 0.0,
+    }
+
+    def slow_orders(*_a, **_k):
+        started.set()
+        release.wait(5)
+        return {key: dict(held)}
+
+    def loader():
+        with patch(
+            "services.ledger_sync._build_positions_snapshot_from_orders",
+            side_effect=slow_orders,
+        ), patch(
+            "data_manager.load_positions_document",
+            return_value={"positions": {}},
+        ):
+            pm.load_positions(tenant_id="default")
+
+    thread = threading.Thread(target=loader)
+    thread.start()
+    assert started.wait(2)
+    missing = pm.get_position(SYM, "1h")
+    assert float(missing.get("amount") or 0) == 0.0
+    assert key not in pm.positions
+    release.set()
+    thread.join(3)
+    lot = pm.get_position(SYM, "1h")
+    assert float(lot["amount"]) == 100.0
+    assert key in pm.positions
+
+    hub = ExitRealtimeHub(
+        {
+            "exit_realtime": {
+                "enabled": True,
+                "mode": "live",
+                "sources": ["stop_loss"],
+                "live_cooldown_sec": 0.01,
+                "default_atr_pct": 3.0,
+                "max_tick_age_sec": 30,
+            }
+        }
+    )
+    hub.update_book(
+        [
+            {
+                "symbol": SYM,
+                "timeframe": "1h",
+                "tenant_id": "default",
+                "position": dict(held),
+                "average_entry": 1.0,
+                "recent_high": 1.0,
+                "strategy_params": {
+                    "stop_loss_pct": 10.0,
+                    "partial_stop_pct": 5.0,
+                    "dca": {
+                        "pause_partial_stop_during_dca": True,
+                        "grace_hours_after_dca": 12,
+                    },
+                },
+                "atr_pct": 3.0,
+            }
+        ]
+    )
+    with patch(
+        "services.exit_realtime.hub.try_execute_trail_exit",
+        return_value={"ok": True, "executed": True, "message": "ok"},
+    ) as mock_ex, patch("services.exit_realtime.hub._log_event"):
+        hub.on_ticker(PAIR, 0.93, highest_bid="0.93")
+    mock_ex.assert_called()
 
 
 def test_refresh_backstop_uses_authoritative_path_off_the_tick():

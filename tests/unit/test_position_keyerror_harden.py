@@ -31,12 +31,14 @@ class TestGetPositionNeverKeyError(unittest.TestCase):
         pos = get_position("O/USDT", "1h")
         self.assertIsInstance(pos, dict)
         self.assertEqual(float(pos.get("amount") or 0), 0.0)
-        self.assertIn(get_key("O/USDT", "1h"), positions)
+        self.assertNotIn(get_key("O/USDT", "1h"), positions)
 
     def test_get_position_idempotent_for_doge(self):
         a = get_position("DOGE/USDT", "4h")
         b = get_position("DOGE/USDT", "4h")
-        self.assertIs(a, b)
+        self.assertEqual(float(a.get("amount") or 0), 0.0)
+        self.assertEqual(float(b.get("amount") or 0), 0.0)
+        self.assertIsNot(a, b)
         self.assertEqual(get_key("DOGE/USDT", "4h"), "DOGE_USDT_4h")
 
     def test_concurrent_get_position_no_keyerror(self):

@@ -213,6 +213,9 @@ class TestEntrySnapshot600(unittest.TestCase):
         self.assertEqual(pos["side"], "long")
 
         clear_positions_memory()
+        from strategies.positions import init_position
+
+        init_position("OLD/USDT", "4h")
         loaded = get_position("OLD/USDT", "4h")
         loaded.update(_deserialize_position(raw))
         payload = _serialize_positions()

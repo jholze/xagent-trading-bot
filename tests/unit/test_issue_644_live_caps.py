@@ -1700,8 +1700,9 @@ def _cover(symbol="BBB/USDT") -> TradeOrder:
 
 def _seed_coverable_short(symbol="BBB/USDT", timeframe="15m") -> None:
     """Open short on the store ``get_position`` reads, so a cover has a lot."""
-    from strategies.positions import get_position
+    from strategies.positions import get_position, init_position
 
+    init_position(symbol, timeframe)
     pos = get_position(symbol, timeframe)
     pos["side"] = "short"
     pos["amount"] = Decimal("1")

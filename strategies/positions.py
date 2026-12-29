@@ -1042,45 +1042,55 @@ def load_positions(scope: str = None, tenant_id: str | None = None):
     # stale-tick guard on a timestamp that was current when the frame arrived.
     with _positions_load_lock:
         # A write that lands during the Mongo read bumps generation and the
-        # stale snapshot is discarded, so the newer RAM lot wins.
+        # stale snapshot is discarded. Retry a bounded number of times so RAM
+        # converges after that write. Reads do not bump, so a concurrent
+        # get_position cannot cancel the reload.
+        snapshot: dict = {}
         with _positions_lock:
-            started_generation = int(_positions_generation.get(key, 0))
-        loaded: dict | None = None
-        load_error: Exception | None = None
-        unavailable: LedgerUnavailable | None = None
-        try:
-            order_snap = _build_positions_snapshot_from_orders(target, tenant_id=key[0])
-            cache_doc = load_positions_document(target, tenant_id=key[0])
-            merged = derive_positions_from_orders_and_cache(
-                order_snap, cache_doc, tenant_id=key[0]
-            )
-            loaded = {
-                pos_key: _deserialize_position(raw) for pos_key, raw in merged.items()
-            }
-        except LedgerUnavailable as e:
-            unavailable = e
-        except Exception as e:
-            load_error = e
-            log(f"Failed to load positions ({target}): {e}", "ERROR")
-        with _positions_lock:
-            current_generation = int(_positions_generation.get(key, 0))
-            if current_generation != started_generation:
-                log(
-                    f"positions reload discarded tenant={key[0]} scope={key[1]} "
-                    f"generation {started_generation}->{current_generation}",
-                    "WARNING",
+            initial_generation = int(_positions_generation.get(key, 0))
+        for _attempt in range(3):
+            loaded: dict | None = None
+            load_error: Exception | None = None
+            unavailable: LedgerUnavailable | None = None
+            try:
+                order_snap = _build_positions_snapshot_from_orders(target, tenant_id=key[0])
+                cache_doc = load_positions_document(target, tenant_id=key[0])
+                merged = derive_positions_from_orders_and_cache(
+                    order_snap, cache_doc, tenant_id=key[0]
                 )
-            elif unavailable is not None:
-                _mark_positions_unknown(key, unavailable)
-            elif load_error is not None:
-                _mark_positions_unknown(key, load_error)
-            elif loaded is not None:
-                store.clear()
-                store.update(loaded)
-                _recompute_open_count()
-                _mark_positions_known(key)
-            snapshot = {k: dict(v) for k, v in store.items()}
-    return snapshot
+                loaded = {
+                    pos_key: _deserialize_position(raw) for pos_key, raw in merged.items()
+                }
+            except LedgerUnavailable as e:
+                unavailable = e
+            except Exception as e:
+                load_error = e
+                log(f"Failed to load positions ({target}): {e}", "ERROR")
+            with _positions_lock:
+                current_generation = int(_positions_generation.get(key, 0))
+                if current_generation != initial_generation:
+                    log(
+                        f"positions reload discarded tenant={key[0]} scope={key[1]} "
+                        f"generation {initial_generation}->{current_generation}",
+                        "WARNING",
+                    )
+                    snapshot = {k: dict(v) for k, v in store.items()}
+                    # A real write won. Retrying the same stale snapshot must
+                    # not overwrite it. Retry only re-reads; apply stays blocked
+                    # while RAM is newer than the reload start.
+                    continue
+                if unavailable is not None:
+                    _mark_positions_unknown(key, unavailable)
+                elif load_error is not None:
+                    _mark_positions_unknown(key, load_error)
+                elif loaded is not None:
+                    store.clear()
+                    store.update(loaded)
+                    _recompute_open_count()
+                    _mark_positions_known(key)
+                snapshot = {k: dict(v) for k, v in store.items()}
+                return snapshot
+        return snapshot
 
 
 def bootstrap_positions(scope: str = None, tenant_id: str | None = None) -> None:
@@ -1688,11 +1698,19 @@ def init_position(symbol, timeframe):
 
 
 def get_position(symbol, timeframe):
-    """Return position dict. Always ensures key exists (never KeyError)."""
+    """Return the stored lot, or a detached empty lot when the key is missing.
+
+    A read does not insert a shell and does not bump the generation. The
+    detached empty lot is not stored, so a concurrent reload can still install
+    the held position. Callers that need a writable lot use ``init_position``.
+    """
     _activate_for_write()
     key = get_key(symbol, timeframe)
     with _positions_lock:
-        return _ensure_key(_active_store(), key)
+        pos = _active_store().get(key)
+        if isinstance(pos, dict):
+            return pos
+    return _empty_position()
 
 
 def set_position_field(symbol: str, timeframe: str, field: str, value) -> None:
