@@ -24,7 +24,7 @@ Regenerate: `python3 scripts/generate_settings_reference.py`
 | Sandbox block | `sandbox` | `<dict len=6>` |  |
 | MCP block | `mcp` | `<dict len=6>` |  |
 | Memory/RAG block | `memory` | `<dict len=18>` |  |
-| RISK_OFF exposure limit | `risk.risk_off_exposure_limit.enabled` | `false` | When true, mode is shadow, and the active tenant is listed in tenants, log one summary per closed eval bar (reason, invested ratio, cash, would-trim count, unpriced count), including a skip or an empty plan, plus one would-trim line per chosen lot. No sell is placed. Missing candles log regime_unknown and retry inside the slack window. Missing or empty tenants is off. Kill: enabled false or tenants []. places_real_orders true always skips. |
+| RISK_OFF exposure limit | `risk.risk_off_exposure_limit.enabled` | `true` | When true, mode is shadow, and the active tenant is listed in tenants, log one summary per closed eval bar (reason, invested ratio, cash, would-trim count, unpriced count), including a skip or an empty plan, plus one would-trim line per chosen lot. No sell is placed. Missing candles log regime_unknown and retry inside the slack window. Missing or empty tenants is off. Kill: enabled false or tenants []. places_real_orders true always skips. |
 
 ## Top-level `config.json` keys
 

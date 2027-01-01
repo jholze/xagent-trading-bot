@@ -825,9 +825,9 @@ class TestRuntime(unittest.TestCase):
     def test_committed_config_is_b4_and_leaves_the_sensor(self):
         cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
         block = cfg["risk"]["risk_off_exposure_limit"]
-        self.assertFalse(block["enabled"])
+        self.assertIs(block["enabled"], True)
         self.assertEqual(block["mode"], "shadow")
-        self.assertEqual(block["tenants"], [])
+        self.assertEqual(block["tenants"], ["default"])
         self.assertEqual(block["max_exposure_pct"], 0.35)
         self.assertEqual(block["trim_fraction"], 1.0)
         self.assertEqual(block["min_hold_hours"], 24)
@@ -838,10 +838,7 @@ class TestRuntime(unittest.TestCase):
         self.assertEqual(sensor["vol_spike_mult"], 3.0)
         self.assertIs(sensor["require_ema_breakout"], False)
         self.assertEqual(sensor["fakeout_min_body_atr_ratio"], 0.3)
-        self.assertIsNone(exposure_limit_section(cfg))
-        armed = json.loads(json.dumps(cfg))
-        armed["risk"]["risk_off_exposure_limit"]["enabled"] = True
-        section = exposure_limit_section(armed)
+        section = exposure_limit_section(cfg)
         self.assertEqual(section["min_sell_notional_usdt"], cfg["risk"]["min_sell_notional_usdt"])
         self.assertEqual(section["max_trims_per_pass"], 40)
         self.assertEqual(section["regime_bar_sec"], 86400)
@@ -852,6 +849,107 @@ class TestRuntime(unittest.TestCase):
             ),
             [],
         )
+
+    def test_shipped_config_shadows_default_and_henry_does_not_plan(self):
+        """KLTB-26: shipped config.json logs would_trim for default and places no order.
+
+        The assertion that ``enabled`` is true and ``tenants`` is ``["default"]``
+        replaces the #855 assertion that the block was off. Thresholds stay the
+        B4 numbers in the file. Henry is not listed, so the pass returns before
+        candles, the book, and any order.
+        """
+        from datetime import timedelta
+        from unittest.mock import patch
+
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        block = cfg["risk"]["risk_off_exposure_limit"]
+        bar_sec = int(block["regime_bar_sec"])
+        sma = int(block["sma_days"])
+        hyst_s = float(block["hysteresis_hours"]) * 3600.0
+        interval = int(block["eval_interval_sec"])
+        hold_s = float(block["min_hold_hours"]) * 3600.0
+        cap = float(block["max_exposure_pct"])
+        floor = float(cfg["risk"]["min_sell_notional_usdt"])
+        start = 1_700_000_000
+        closes = [100.0] * (sma - 1) + [50.0]
+        bars = [(start + i * bar_sec, close) for i, close in enumerate(closes)]
+        last_close = bars[-1][0] + bar_sec
+        earliest = int(last_close + hyst_s)
+        boundary = (earliest // interval) * interval
+        if boundary < earliest:
+            boundary += interval
+        now = boundary
+        cash = floor
+        gross = max(cash * cap / (1.0 - cap), floor) * 2.0
+        price = 10.0
+        entry = (datetime.fromtimestamp(now, tz=timezone.utc) - timedelta(seconds=hold_s + 3600)).isoformat()
+        symbol = "AAA/USDT"
+        lots = [{
+            "symbol": symbol,
+            "timeframe": "15m",
+            "amount": gross / price,
+            "average_entry": price * 2.0,
+            "first_buy_at": entry,
+            "side": "long",
+        }]
+        fetched = []
+        book_reads = []
+        orders = []
+
+        def fetch(sym, tf, limit):
+            fetched.append((sym, tf, limit))
+            return {"ts": [ts for ts, _c in bars], "close": [c for _ts, c in bars]}
+
+        def load_lots():
+            book_reads.append("lots")
+            return lots
+
+        def execute_order(*_args, **_kwargs):
+            orders.append("order")
+            raise AssertionError("order")
+
+        lines = []
+        deps = {
+            "fetch_daily": fetch,
+            "load_lots": load_lots,
+            "load_cash": lambda: cash,
+            "load_prices": lambda symbols: {name: price for name in symbols},
+            "tenant_id": lambda: "default",
+        }
+        with patch("logger.log", side_effect=lambda message, level="INFO": lines.append(str(message))), \
+             patch("services.trading_service.TradingService.execute_order", side_effect=execute_order):
+            out = maybe_apply_risk_off_exposure_limit(cfg, now_ts=now, deps=deps)
+        self.assertEqual(out["reason"], "shadow")
+        self.assertFalse(out["applied"])
+        self.assertGreaterEqual(out["trims"], 1)
+        self.assertEqual(orders, [])
+        self.assertEqual(fetched, [(block["regime_symbol"], block["regime_timeframe"], int(block["regime_lookback_bars"]))])
+        trims = [line for line in lines if line.startswith("risk_off_exposure would_trim ")]
+        self.assertEqual(len(trims), out["trims"])
+        self.assertTrue(all(f"tenant=default symbol={symbol} " in line for line in trims))
+        self.assertTrue(all(f"price={price:.8f}" in line for line in trims))
+        summaries = [line for line in lines if line.startswith("risk_off_exposure summary ")]
+        self.assertEqual(len(summaries), 1)
+        self.assertIn("tenant=default", summaries[0])
+        self.assertIn("reason=shadow", summaries[0])
+        ratio = float(summaries[0].split("invested_ratio=")[1].split()[0])
+        self.assertGreater(ratio, cap)
+
+        reset_exposure_runtime_state()
+        fetched.clear()
+        book_reads.clear()
+        lines.clear()
+        deps["tenant_id"] = lambda: "henry"
+        with patch("logger.log", side_effect=lambda message, level="INFO": lines.append(str(message))), \
+             patch("services.trading_service.TradingService.execute_order", side_effect=execute_order):
+            skipped = maybe_apply_risk_off_exposure_limit(cfg, now_ts=now, deps=deps)
+        self.assertEqual(skipped["reason"], "tenant")
+        self.assertEqual(skipped["trims"], 0)
+        self.assertEqual(fetched, [])
+        self.assertEqual(book_reads, [])
+        self.assertEqual(orders, [])
+        self.assertFalse(any(line.startswith("risk_off_exposure would_trim ") for line in lines))
+        self.assertTrue(any("reason=tenant" in line for line in lines))
 
 
 class TestPaperLedger(unittest.TestCase):
